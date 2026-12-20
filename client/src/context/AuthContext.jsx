@@ -46,9 +46,23 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       return { success: true, user: userData };
     } catch (error) {
+      const status = error.response?.status;
+      const serverMsg = error.response?.data?.message || '';
+      if (!error.response || status >= 500 || (status === 403 && serverMsg.includes('CORS'))) {
+        return {
+          success: false,
+          message: 'Cannot reach the server. Please try again.',
+        };
+      }
+      if (status === 401) {
+        return {
+          success: false,
+          message: 'Invalid email or password',
+        };
+      }
       return {
         success: false,
-        message: error.response?.data?.message || 'Invalid email or password',
+        message: serverMsg || 'Cannot reach the server. Please try again.',
       };
     } finally {
       setLoading(false);
@@ -63,9 +77,17 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       return { success: true, user: userData, message: response.data?.message };
     } catch (error) {
+      const status = error.response?.status;
+      const serverMsg = error.response?.data?.message || '';
+      if (!error.response || status >= 500 || (status === 403 && serverMsg.includes('CORS'))) {
+        return {
+          success: false,
+          message: 'Cannot reach the server. Please try again.',
+        };
+      }
       return {
         success: false,
-        message: error.response?.data?.message || 'Registration failed. Please check your details and try again.',
+        message: serverMsg || 'Registration failed. Please check your details and try again.',
       };
     } finally {
       setLoading(false);
