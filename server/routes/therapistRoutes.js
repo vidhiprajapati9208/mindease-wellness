@@ -5,11 +5,14 @@ const { requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
 
-// GET /api/therapists — Public endpoint returns ONLY approved & active doctors from MongoDB
+const PUBLIC_THERAPIST_FIELDS =
+  'slug name qualification roleTitle specialization specialties experience languages sessionModes fee summary bio imageUrl registrationNumber availableDays availableSlots approved isActive createdAt';
+
+// GET /api/therapists — Public endpoint returns ONLY safe fields for approved & active doctors
 router.get('/', async (req, res) => {
   try {
     const { search, specialization } = req.query;
-    const query = { approved: true, isActive: true };
+    const query = { approved: true, isActive: { $ne: false } };
 
     if (search) {
       query.$or = [
@@ -31,7 +34,9 @@ router.get('/', async (req, res) => {
       });
     }
 
-    const therapists = await Therapist.find(query).sort({ experience: -1 });
+    const therapists = await Therapist.find(query)
+      .select(PUBLIC_THERAPIST_FIELDS)
+      .sort({ experience: -1 });
     return res.json(therapists);
   } catch (error) {
     console.error('Error fetching therapists:', error);
@@ -107,10 +112,10 @@ router.get('/:idOrSlug', async (req, res) => {
   try {
     const { idOrSlug } = req.params;
     const filter = mongoose.Types.ObjectId.isValid(idOrSlug)
-      ? { _id: idOrSlug, approved: true, isActive: true }
-      : { slug: idOrSlug.toLowerCase(), approved: true, isActive: true };
+      ? { _id: idOrSlug, approved: true, isActive: { $ne: false } }
+      : { slug: idOrSlug.toLowerCase(), approved: true, isActive: { $ne: false } };
 
-    const therapist = await Therapist.findOne(filter);
+    const therapist = await Therapist.findOne(filter).select(PUBLIC_THERAPIST_FIELDS);
     if (!therapist) {
       return res.status(404).json({ message: 'Therapist not found.' });
     }

@@ -142,7 +142,7 @@ router.post('/login', authLimiter, async (req, res) => {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
-    if (!user.isActive) {
+    if (user.isActive === false) {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 

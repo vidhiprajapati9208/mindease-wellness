@@ -14,6 +14,7 @@ import {
   Clock,
 } from 'lucide-react';
 import TherapistAvatar from '../components/TherapistAvatar';
+import TherapistsItemListSchema from '../components/TherapistsItemListSchema';
 import { SITE_CONFIG } from '../config/siteConfig';
 
 const FILTER_OPTIONS = [
@@ -90,42 +91,30 @@ const Therapists = () => {
   const [therapists, setTherapists] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    const fetchTherapists = async () => {
-      try {
-        const res = await api.get('/therapists');
-        if (active && Array.isArray(res.data)) {
-          setTherapists(res.data.map(enrichDoctor));
-        }
-      } catch {
-        if (active) setTherapists([]);
-      } finally {
-        if (active) setLoading(false);
+  const loadTherapists = async () => {
+    setLoading(true);
+    setFetchError('');
+    try {
+      const res = await api.get('/therapists');
+      if (Array.isArray(res.data)) {
+        setTherapists(res.data.map(enrichDoctor));
+      } else {
+        setTherapists([]);
       }
-    };
-    fetchTherapists();
-    const itemListSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'ItemList',
-    name: 'MindEase Online Therapists & Psychologists',
-    itemListElement: therapists.map((doc, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      item: {
-        '@type': 'Person',
-        name: doc.name,
-        jobTitle: doc.role,
-        image: doc.imageUrl,
-        url: `${SITE_CONFIG.siteUrl}/therapists/${doc.slug}`,
-      },
-    })),
+    } catch (err) {
+      setTherapists([]);
+      setFetchError(
+        err.response?.data?.message || 'Unable to load therapists right now. Please try again.'
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
-  return () => {
-      active = false;
-    };
+  useEffect(() => {
+    loadTherapists();
   }, []);
 
   const handleSpecialtySelect = (slug) => {
@@ -164,23 +153,6 @@ const Therapists = () => {
     return matchesSearch && matchesSpec;
   });
 
-  const itemListSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'ItemList',
-    name: 'MindEase Online Therapists & Psychologists',
-    itemListElement: therapists.map((doc, idx) => ({
-      '@type': 'ListItem',
-      position: idx + 1,
-      item: {
-        '@type': 'Person',
-        name: doc.name,
-        jobTitle: doc.role,
-        image: doc.imageUrl,
-        url: `${SITE_CONFIG.siteUrl}/therapists/${doc.slug}`,
-      },
-    })),
-  };
-
   return (
     <>
       <Helmet>
@@ -197,9 +169,9 @@ const Therapists = () => {
         <meta name="twitter:title" content={PAGE_TITLE} />
         <meta name="twitter:description" content={PAGE_DESCRIPTION} />
         <meta name="twitter:image" content={therapists[0]?.imageUrl || SITE_CONFIG.logoUrl} />
-        <script type="application/ld+json">{JSON.stringify(itemListSchema)}</script>
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
       </Helmet>
+      <TherapistsItemListSchema therapists={therapists} />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-28 md:pb-16 space-y-12 overflow-x-hidden">
         {/* Visible Breadcrumb */}
@@ -350,6 +322,29 @@ const Therapists = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : fetchError ? (
+            <div className="bg-white dark:bg-[#1e111b] border border-rose-300 dark:border-rose-800 rounded-3xl p-10 text-center space-y-4 card-soft-rose">
+              <p className="text-base text-rose-800 dark:text-rose-200 font-medium">
+                {fetchError}
+              </p>
+              <button
+                type="button"
+                onClick={loadTherapists}
+                className="px-6 py-2.5 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          ) : therapists.length === 0 ? (
+            <div className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl p-10 text-center space-y-4 card-soft-rose">
+              <p className="text-base text-stone-800 dark:text-stone-200 font-medium">
+                No approved therapists are listed right now. Please check back shortly or{' '}
+                <Link to="/contact" className="text-[#8f2940] dark:text-rose-300 font-semibold underline">
+                  contact us
+                </Link>
+                .
+              </p>
             </div>
           ) : filteredTherapists.length === 0 ? (
             <div className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl p-10 text-center space-y-4 card-soft-rose">

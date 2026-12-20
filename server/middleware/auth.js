@@ -20,7 +20,7 @@ const requireAuth = async (req, res, next) => {
     if (!user) {
       return res.status(401).json({ message: 'Session is no longer valid. Please sign in again.' });
     }
-    if (!user.isActive) {
+    if (user.isActive === false) {
       return res.status(403).json({ message: 'Account is deactivated. Contact an administrator.' });
     }
 
