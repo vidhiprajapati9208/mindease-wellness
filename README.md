@@ -60,7 +60,7 @@ npm run install-all
 *(Or install in both folders: `cd server && npm install` then `cd ../client && npm install`)*
 
 ### 2. Environment Setup
-1. Copy `server/.env.example` to `server/.env` and configure `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and SMTP settings (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM`).
+1. Copy `server/.env.example` to `server/.env` and configure `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`.
 2. Copy `client/.env.example` to `client/.env` (`VITE_API_URL=/api` locally).
 3. Initialize your first admin account from env vars:
    ```bash
@@ -80,9 +80,9 @@ npm run dev
 
 ## 🔐 Role & Onboarding Architecture
 
-- **Patients**: Publicly register via `/register`, verify email using a 6-digit 15-minute OTP, browse approved therapists, and book/manage sessions.
-- **Doctors & Clinic Staff**: Invited directly by an **Admin** under Dashboard -> **Manage Team**. Invited members activate their own password via a 24-hour email link (`/accept-invite`).
-- **Doctor Public Approval**: Newly invited doctors remain hidden from public listings and bookings until explicitly approved by an Admin.
+- **Patients**: Publicly create an account via `/register` (email + password), browse approved therapists, and book/manage sessions.
+- **Doctors & Clinic Staff**: Added directly by an **Admin** under Dashboard -> **Manage Team** with a temporary password, and prompted to set a personal password on first login.
+- **Doctor Public Approval**: Newly added doctors remain hidden from public listings and bookings until explicitly approved by an Admin.
 
 ---
 
@@ -97,7 +97,6 @@ npm run dev
      - `CLIENT_URL=https://<your-vercel-app>.vercel.app`
      - `ADMIN_EMAIL=<your-real-admin-email>`
      - `ADMIN_PASSWORD=<strong-admin-password>`
-     - `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM`
    - Run `npm run seed:admin` once in the Render Shell (or locally against `MONGO_URI`).
 2. **Deploy Frontend on Vercel (`client/`):**
    - Root Directory: `client` | Build Command: `npm run build` | Output Directory: `dist`

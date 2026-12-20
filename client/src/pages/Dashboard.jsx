@@ -10,7 +10,7 @@ import {
   X,
   UserPlus,
   CheckCircle2,
-  Mail,
+  KeyRound,
   ShieldCheck,
   Edit3,
 } from 'lucide-react';
@@ -71,17 +71,24 @@ const Dashboard = () => {
   });
   const [submittingReschedule, setSubmittingReschedule] = useState(false);
 
-  // Admin Invite Team Form
-  const [inviteForm, setInviteForm] = useState({
+  // Admin Add Team Member Form (no email invite — temporary password)
+  const [teamForm, setTeamForm] = useState({
     name: '',
     email: '',
     role: 'doctor',
+    temporaryPassword: '',
     specialization: '',
     qualification: '',
     experience: 3,
     roleTitle: 'Clinical Therapist',
   });
-  const [inviting, setInviting] = useState(false);
+  const [creatingMember, setCreatingMember] = useState(false);
+
+  // Admin Reset User Temporary Password Modal
+  const [allUsers, setAllUsers] = useState([]);
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetTempPassword, setResetTempPassword] = useState('');
+  const [resettingPassword, setResettingPassword] = useState(false);
 
   const approvedDoctors = doctors.filter((d) => d.approved && d.isActive);
 
@@ -96,9 +103,10 @@ const Dashboard = () => {
       ];
       if (isAdmin) {
         requests.push(api.get('/team'));
+        requests.push(api.get('/auth/users'));
       }
 
-      const [apptsRes, statsRes, docsRes, teamRes] = await Promise.all(requests);
+      const [apptsRes, statsRes, docsRes, teamRes, usersRes] = await Promise.all(requests);
       setAppointments(Array.isArray(apptsRes.data) ? apptsRes.data : []);
       if (statsRes.data) setStats(statsRes.data);
       const docsList = Array.isArray(docsRes.data) ? docsRes.data : [];
@@ -111,6 +119,9 @@ const Dashboard = () => {
       }
       if (teamRes && Array.isArray(teamRes.data)) {
         setTeam(teamRes.data);
+      }
+      if (usersRes && Array.isArray(usersRes.data)) {
+        setAllUsers(usersRes.data);
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load clinic dashboard data.');
@@ -197,18 +208,19 @@ const Dashboard = () => {
     }
   };
 
-  const handleInviteSubmit = async (e) => {
+  const handleCreateMemberSubmit = async (e) => {
     e.preventDefault();
-    setInviting(true);
+    setCreatingMember(true);
     setError('');
     setFeedback('');
     try {
-      const res = await api.post('/team/invite', inviteForm);
-      setFeedback(res.data?.message || 'Team invitation sent.');
-      setInviteForm({
+      const res = await api.post('/team/add', teamForm);
+      setFeedback(res.data?.message || 'Team member created successfully.');
+      setTeamForm({
         name: '',
         email: '',
         role: 'doctor',
+        temporaryPassword: '',
         specialization: '',
         qualification: '',
         experience: 3,
@@ -216,9 +228,9 @@ const Dashboard = () => {
       });
       await fetchAll();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to invite team member.');
+      setError(err.response?.data?.message || 'Failed to add team member.');
     } finally {
-      setInviting(false);
+      setCreatingMember(false);
     }
   };
 
@@ -234,14 +246,25 @@ const Dashboard = () => {
     }
   };
 
-  const handleResendInvite = async (memberId) => {
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResettingPassword(true);
     setError('');
     setFeedback('');
     try {
-      const res = await api.post(`/team/${memberId}/resend-invite`);
-      setFeedback(res.data?.message || 'Invitation resent.');
+      const targetId = resetTarget._id || resetTarget.id;
+      const res = await api.patch(`/team/${targetId}/reset-password`, {
+        temporaryPassword: resetTempPassword,
+      });
+      setFeedback(res.data?.message || 'Temporary password updated.');
+      setResetTarget(null);
+      setResetTempPassword('');
+      await fetchAll();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to resend invitation.');
+      setError(err.response?.data?.message || 'Failed to set temporary password.');
+    } finally {
+      setResettingPassword(false);
     }
   };
 
@@ -527,19 +550,19 @@ const Dashboard = () => {
       {/* Tab 3: Manage Team (Admin ONLY) */}
       {isAdmin && activeTab === 'team' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Invite Doctor or Staff Form */}
+          {/* Add Doctor or Staff Form */}
           <form
-            onSubmit={handleInviteSubmit}
+            onSubmit={handleCreateMemberSubmit}
             className="lg:col-span-5 p-6 rounded-3xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm space-y-4 h-fit"
           >
             <div className="flex items-center gap-2">
               <UserPlus className="w-5 h-5 text-[#8f2940] dark:text-rose-300" />
               <h2 className="text-xl font-bold text-stone-900 dark:text-white">
-                Invite Doctor or Clinic Staff
+                Add Doctor or Clinic Staff
               </h2>
             </div>
             <p className="text-xs text-stone-600 dark:text-slate-400">
-              Sends an activation email with a 24-hour set-password link to their real inbox.
+              Create a doctor or staff account with a temporary password. They will change it on first login.
             </p>
 
             <div>
@@ -549,8 +572,8 @@ const Dashboard = () => {
               <input
                 type="text"
                 required
-                value={inviteForm.name}
-                onChange={(e) => setInviteForm({ ...inviteForm, name: e.target.value })}
+                value={teamForm.name}
+                onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
                 placeholder="Dr. Ananya Rao"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
               />
@@ -558,33 +581,49 @@ const Dashboard = () => {
 
             <div>
               <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
-                Real Email Address
+                Email Address
               </label>
               <input
                 type="email"
                 required
-                value={inviteForm.email}
-                onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
-                placeholder="doctor@example.com"
+                value={teamForm.email}
+                onChange={(e) => setTeamForm({ ...teamForm, email: e.target.value })}
+                placeholder="doctor@clinic.com"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
-                Role
-              </label>
-              <select
-                value={inviteForm.role}
-                onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
-              >
-                <option value="doctor">Doctor / Therapist</option>
-                <option value="staff">Clinic Staff</option>
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                  Role
+                </label>
+                <select
+                  value={teamForm.role}
+                  onChange={(e) => setTeamForm({ ...teamForm, role: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+                >
+                  <option value="doctor">Doctor / Therapist</option>
+                  <option value="staff">Clinic Staff</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                  Temporary Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={teamForm.temporaryPassword}
+                  onChange={(e) => setTeamForm({ ...teamForm, temporaryPassword: e.target.value })}
+                  placeholder="Min 8 chars"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+                />
+              </div>
             </div>
 
-            {inviteForm.role === 'doctor' && (
+            {teamForm.role === 'doctor' && (
               <>
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
@@ -593,8 +632,8 @@ const Dashboard = () => {
                   <input
                     type="text"
                     required
-                    value={inviteForm.specialization}
-                    onChange={(e) => setInviteForm({ ...inviteForm, specialization: e.target.value })}
+                    value={teamForm.specialization}
+                    onChange={(e) => setTeamForm({ ...teamForm, specialization: e.target.value })}
                     placeholder="Anxiety & Stress Therapy"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
                   />
@@ -607,8 +646,8 @@ const Dashboard = () => {
                     <input
                       type="text"
                       required
-                      value={inviteForm.qualification}
-                      onChange={(e) => setInviteForm({ ...inviteForm, qualification: e.target.value })}
+                      value={teamForm.qualification}
+                      onChange={(e) => setTeamForm({ ...teamForm, qualification: e.target.value })}
                       placeholder="M.Phil Clinical Psy"
                       className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
                     />
@@ -621,8 +660,8 @@ const Dashboard = () => {
                       type="number"
                       min={0}
                       required
-                      value={inviteForm.experience}
-                      onChange={(e) => setInviteForm({ ...inviteForm, experience: e.target.value })}
+                      value={teamForm.experience}
+                      onChange={(e) => setTeamForm({ ...teamForm, experience: e.target.value })}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
                     />
                   </div>
@@ -632,104 +671,149 @@ const Dashboard = () => {
 
             <button
               type="submit"
-              disabled={inviting}
+              disabled={creatingMember}
               className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white font-semibold text-sm cursor-pointer disabled:opacity-60"
             >
-              <Mail className="w-4 h-4" />
-              <span>{inviting ? 'Sending Invite...' : 'Send 24-Hour Invite Email'}</span>
+              <UserPlus className="w-4 h-4" />
+              <span>{creatingMember ? 'Creating Account...' : 'Add Team Member'}</span>
             </button>
           </form>
 
-          {/* Team Table */}
-          <div className="lg:col-span-7 bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl overflow-hidden shadow-sm">
-            <div className="px-6 py-4 border-b border-[#f0dbd7] dark:border-mindDark-border flex items-center justify-between">
-              <h2 className="text-lg font-bold text-stone-900 dark:text-white flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#8f2940] dark:text-rose-300" />
-                <span>Clinic Team &amp; Doctor Approvals</span>
-              </h2>
-            </div>
+          {/* Team & Password Reset Column */}
+          <div className="lg:col-span-7 space-y-6">
+            <div className="bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl overflow-hidden shadow-sm">
+              <div className="px-6 py-4 border-b border-[#f0dbd7] dark:border-mindDark-border flex items-center justify-between">
+                <h2 className="text-lg font-bold text-stone-900 dark:text-white flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-[#8f2940] dark:text-rose-300" />
+                  <span>Clinic Team &amp; Doctor Approvals</span>
+                </h2>
+              </div>
 
-            <div className="divide-y divide-[#f3e4e1] dark:divide-mindDark-border">
-              {team.map((member) => (
-                <div key={member.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-stone-900 dark:text-white">{member.name}</span>
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase bg-[#faecea] dark:bg-pink-500/20 text-[#8f2940] dark:text-rose-200">
-                        {member.role}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                          member.isActive
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                        }`}
-                      >
-                        {member.isActive ? 'Active' : 'Deactivated'}
-                      </span>
-                      {!member.inviteAccepted && (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                          Invite Pending
+              <div className="divide-y divide-[#f3e4e1] dark:divide-mindDark-border">
+                {team.map((member) => (
+                  <div key={member.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-stone-900 dark:text-white">{member.name}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase bg-[#faecea] dark:bg-pink-500/20 text-[#8f2940] dark:text-rose-200">
+                          {member.role}
                         </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-stone-500 dark:text-slate-400">{member.email}</p>
-                    {member.therapistProfile && (
-                      <p className="text-xs text-stone-600 dark:text-slate-300">
-                        {member.therapistProfile.qualification} • {member.therapistProfile.specialization} ({member.therapistProfile.experience} yrs) •{' '}
-                        <strong className={member.therapistProfile.approved ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'}>
-                          {member.therapistProfile.approved ? 'Approved Publicly' : 'Not Yet Approved'}
-                        </strong>
-                      </p>
-                    )}
-                  </div>
-
-                  {member.role !== 'admin' && (
-                    <div className="flex flex-wrap gap-2">
-                      {member.therapistProfile && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleToggleApproval(
-                              member.therapistProfile.id,
-                              member.therapistProfile.approved
-                            )
-                          }
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer ${
-                            member.therapistProfile.approved
-                              ? 'bg-amber-600 hover:bg-amber-700'
-                              : 'bg-emerald-600 hover:bg-emerald-700'
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            member.isActive
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
                           }`}
                         >
-                          {member.therapistProfile.approved ? 'Unapprove' : 'Approve Doctor'}
-                        </button>
+                          {member.isActive ? 'Active' : 'Deactivated'}
+                        </span>
+                        {member.mustChangePassword && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            Temp Password Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-stone-500 dark:text-slate-400">{member.email}</p>
+                      {member.therapistProfile && (
+                        <p className="text-xs text-stone-600 dark:text-slate-300">
+                          {member.therapistProfile.qualification} • {member.therapistProfile.specialization} ({member.therapistProfile.experience} yrs) •{' '}
+                          <strong className={member.therapistProfile.approved ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'}>
+                            {member.therapistProfile.approved ? 'Approved Publicly' : 'Not Yet Approved'}
+                          </strong>
+                        </p>
                       )}
+                    </div>
 
-                      {!member.inviteAccepted && (
+                    {member.role !== 'admin' && (
+                      <div className="flex flex-wrap gap-2">
+                        {member.therapistProfile && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleToggleApproval(
+                                member.therapistProfile.id,
+                                member.therapistProfile.approved
+                              )
+                            }
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer ${
+                              member.therapistProfile.approved
+                                ? 'bg-amber-600 hover:bg-amber-700'
+                                : 'bg-emerald-600 hover:bg-emerald-700'
+                            }`}
+                          >
+                            {member.therapistProfile.approved ? 'Unapprove' : 'Approve Doctor'}
+                          </button>
+                        )}
+
                         <button
                           type="button"
-                          onClick={() => handleResendInvite(member.id)}
-                          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                          onClick={() => {
+                            setResetTarget(member);
+                            setResetTempPassword('');
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
                         >
-                          Resend Invite
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Reset Password</span>
                         </button>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActive(member)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                          member.isActive
-                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                            : 'bg-stone-700 hover:bg-stone-800 text-white'
-                        }`}
-                      >
-                        {member.isActive ? 'Deactivate' : 'Activate'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(member)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                            member.isActive
+                              ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                              : 'bg-stone-700 hover:bg-stone-800 text-white'
+                          }`}
+                        >
+                          {member.isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Patient Password Reset Directory */}
+            <div className="bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl overflow-hidden shadow-sm">
+              <div className="px-6 py-4 border-b border-[#f0dbd7] dark:border-mindDark-border">
+                <h2 className="text-lg font-bold text-stone-900 dark:text-white flex items-center gap-2">
+                  <KeyRound className="w-5 h-5 text-[#8f2940] dark:text-rose-300" />
+                  <span>Patient Accounts — Temporary Password Reset</span>
+                </h2>
+              </div>
+              <div className="divide-y divide-[#f3e4e1] dark:divide-mindDark-border max-h-72 overflow-y-auto">
+                {allUsers.filter((u) => u.role === 'patient').length === 0 ? (
+                  <p className="p-5 text-xs text-stone-500">No patient accounts registered yet.</p>
+                ) : (
+                  allUsers
+                    .filter((u) => u.role === 'patient')
+                    .map((patientUser) => (
+                      <div key={patientUser._id} className="px-5 py-3.5 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-stone-900 dark:text-white">
+                            {patientUser.name}
+                          </p>
+                          <p className="text-xs text-stone-500 dark:text-slate-400">
+                            {patientUser.email}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTarget(patientUser);
+                            setResetTempPassword('');
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Set Temp Password</span>
+                        </button>
+                      </div>
+                    ))
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -841,7 +925,50 @@ const Dashboard = () => {
               disabled={submittingBooking || approvedDoctors.length === 0}
               className="w-full py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
             >
-              {submittingBooking ? 'Creating Booking...' : 'Confirm Booking & Email Patient'}
+              {submittingBooking ? 'Creating Booking...' : 'Confirm Booking'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Admin Set Temporary Password Modal */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleResetPasswordSubmit}
+            className="w-full max-w-md bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-stone-900 dark:text-white">
+                Set Temporary Password
+              </h2>
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                aria-label="Close modal"
+                className="p-1.5 text-stone-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-stone-600 dark:text-slate-400">
+              Setting a temporary password for <strong>{resetTarget.name}</strong> ({resetTarget.email}). They will be required to choose a new password on next sign-in.
+            </p>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={resetTempPassword}
+              onChange={(e) => setResetTempPassword(e.target.value)}
+              placeholder="Enter new temporary password (min 8 chars)"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={resettingPassword}
+              className="w-full py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+            >
+              {resettingPassword ? 'Updating...' : 'Save Temporary Password'}
             </button>
           </form>
         </div>
