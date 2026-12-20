@@ -21,7 +21,9 @@ import {
 } from 'lucide-react';
 
 const Navbar = () => {
-  const { user, isAuthenticated, isAdmin, logout } = useAuth();
+  const { user, isAuthenticated, isAdmin, isStaff, isDoctor, logout } = useAuth();
+  const dashboardPath = isDoctor ? '/doctor-dashboard' : '/dashboard';
+  const accountPath = isDoctor ? '/doctor-dashboard' : isAdmin || isStaff ? '/dashboard' : '/profile';
   const { toggleTheme, isDark } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -263,18 +265,18 @@ const Navbar = () => {
               Contact
             </Link>
 
-            {/* Admin-only Dashboard link */}
-            {isAuthenticated && isAdmin && (
+            {/* Role-based Dashboard link (Doctor / Staff / Admin) */}
+            {isAuthenticated && (isAdmin || isStaff || isDoctor) && (
               <Link
-                to="/dashboard"
+                to={dashboardPath}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs uppercase tracking-wider font-semibold transition-all ${
-                  isActive('/dashboard')
+                  isActive(dashboardPath)
                     ? 'text-dustyRose bg-[#faecea] dark:bg-pink-500/20 border border-[#ecd8d4]'
                     : 'text-stone-600 dark:text-stone-300 hover:text-dustyRose'
                 }`}
               >
                 <LayoutDashboard className="w-3.5 h-3.5 text-dustyRose" />
-                <span>Dashboard</span>
+                <span>{isDoctor ? 'Doctor Portal' : 'Dashboard'}</span>
               </Link>
             )}
           </nav>
@@ -300,9 +302,9 @@ const Navbar = () => {
             {isAuthenticated ? (
               <div className="hidden sm:flex items-center gap-2">
                 <Link
-                  to="/profile"
+                  to={accountPath}
                   className="flex items-center gap-2 px-3 py-1.5 bg-[#faecea] dark:bg-[#2a1725] hover:bg-[#f5d5d1] rounded-full border border-[#ecd8d4] dark:border-pink-500/30 transition-all group"
-                  title="View My Profile"
+                  title="View Account Portal"
                 >
                   <div className="w-6 h-6 rounded-full bg-dustyRose flex items-center justify-center text-white text-[11px] font-bold">
                     {user?.name ? user.name[0].toUpperCase() : 'U'}
@@ -421,19 +423,19 @@ const Navbar = () => {
             {isAuthenticated ? (
               <>
                 <Link
-                  to="/profile"
+                  to={accountPath}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold uppercase tracking-wider text-dustyRose bg-[#faecea] dark:bg-[#2a1725]"
                 >
                   <User className="w-4 h-4" />
-                  <span>Profile ({user?.name || 'Account'})</span>
+                  <span>{user?.name || 'Account'}</span>
                 </Link>
-                {isAdmin && (
+                {(isAdmin || isStaff || isDoctor) && (
                   <Link
-                    to="/dashboard"
+                    to={dashboardPath}
                     className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold uppercase tracking-wider text-stone-700 dark:text-stone-200 hover:bg-[#faecea]"
                   >
                     <LayoutDashboard className="w-4 h-4 text-dustyRose" />
-                    <span>Dashboard</span>
+                    <span>{isDoctor ? 'Doctor Portal' : 'Dashboard'}</span>
                   </Link>
                 )}
                 <button

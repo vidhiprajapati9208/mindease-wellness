@@ -19,15 +19,28 @@ import PrivacyPolicy from './pages/PrivacyPolicy';
 import Contact from './pages/Contact';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import VerifyEmail from './pages/VerifyEmail';
+import AcceptInvite from './pages/AcceptInvite';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import BookAppointment from './pages/BookAppointment';
 import Dashboard from './pages/Dashboard';
+import DoctorDashboard from './pages/DoctorDashboard';
 import PatientProfile from './pages/PatientProfile';
 
 const ChatbotWidget = lazy(() => import('./components/ChatbotWidget'));
 
-const ProtectedRoute = ({ children, adminOnly = false }) => {
-  const { isAuthenticated, isAdmin } = useAuth();
+const ProtectedRoute = ({ children, roles = null }) => {
+  const { user, isAuthenticated, authChecking } = useAuth();
   const location = useLocation();
+
+  if (authChecking) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center text-sm text-stone-600 dark:text-stone-300">
+        Verifying session...
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     const isBookingRoute =
@@ -46,7 +59,9 @@ const ProtectedRoute = ({ children, adminOnly = false }) => {
     );
   }
 
-  if (adminOnly && !isAdmin) {
+  if (roles && !roles.includes(user?.role)) {
+    if (user?.role === 'doctor') return <Navigate to="/doctor-dashboard" replace />;
+    if (user?.role === 'staff' || user?.role === 'admin') return <Navigate to="/dashboard" replace />;
     return <Navigate to="/profile" replace />;
   }
 
@@ -116,10 +131,14 @@ function App({ helmetContext }) {
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
+                <Route path="/verify-email" element={<VerifyEmail />} />
+                <Route path="/accept-invite" element={<AcceptInvite />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/reset-password" element={<ResetPassword />} />
                 <Route
                   path="/book"
                   element={
-                    <ProtectedRoute>
+                    <ProtectedRoute roles={['patient', 'staff', 'admin']}>
                       <BookAppointment />
                     </ProtectedRoute>
                   }
@@ -127,7 +146,7 @@ function App({ helmetContext }) {
                 <Route
                   path="/book-appointment"
                   element={
-                    <ProtectedRoute>
+                    <ProtectedRoute roles={['patient', 'staff', 'admin']}>
                       <BookAppointment />
                     </ProtectedRoute>
                   }
@@ -135,15 +154,23 @@ function App({ helmetContext }) {
                 <Route
                   path="/dashboard"
                   element={
-                    <ProtectedRoute adminOnly>
+                    <ProtectedRoute roles={['staff', 'admin']}>
                       <Dashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/doctor-dashboard"
+                  element={
+                    <ProtectedRoute roles={['doctor']}>
+                      <DoctorDashboard />
                     </ProtectedRoute>
                   }
                 />
                 <Route
                   path="/profile"
                   element={
-                    <ProtectedRoute>
+                    <ProtectedRoute roles={['patient', 'doctor', 'staff', 'admin']}>
                       <PatientProfile />
                     </ProtectedRoute>
                   }

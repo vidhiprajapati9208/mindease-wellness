@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import api from '../services/api';
 import { Link } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import {
@@ -137,7 +138,17 @@ const faqPageSchema = {
 
 const About = () => {
   const [openFaq, setOpenFaq] = useState(0);
-  const { aboutStoryImage, credentialsStrip, team } = SITE_CONFIG;
+  const [team, setTeam] = useState([]);
+  const { aboutStoryImage, credentialsStrip } = SITE_CONFIG;
+
+  useEffect(() => {
+    api
+      .get('/therapists')
+      .then((res) => {
+        if (Array.isArray(res.data)) setTeam(res.data.slice(0, 3));
+      })
+      .catch(() => setTeam([]));
+  }, []);
 
   return (
     <>
@@ -442,45 +453,54 @@ const About = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {team.map((doc) => (
-              <article
-                key={doc.name}
-                className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl p-6 text-center space-y-4 card-soft-rose flex flex-col justify-between"
-              >
-                <div className="space-y-4">
-                  <div className="w-28 h-28 rounded-full overflow-hidden mx-auto border-4 border-[#faecea] dark:border-[#381f32] shadow-md">
-                    <TherapistAvatar
-                      src={doc.imageUrl}
-                      name={doc.name}
-                      alt={`${doc.name}, ${doc.role}`}
-                      width={224}
-                      height={224}
-                    />
+            {team.length === 0 ? (
+              <div className="col-span-full p-8 rounded-3xl bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 text-center text-sm text-stone-600 dark:text-stone-300">
+                Approved MindEase therapists appear here once verified by clinic administration.{' '}
+                <Link to="/therapists" className="font-semibold text-[#8f2940] dark:text-rose-300 underline">
+                  Visit Therapists Directory
+                </Link>
+              </div>
+            ) : (
+              team.map((doc) => (
+                <article
+                  key={doc._id || doc.slug || doc.name}
+                  className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl p-6 text-center space-y-4 card-soft-rose flex flex-col justify-between"
+                >
+                  <div className="space-y-4">
+                    <div className="w-28 h-28 rounded-full overflow-hidden mx-auto border-4 border-[#faecea] dark:border-[#381f32] shadow-md">
+                      <TherapistAvatar
+                        src={doc.imageUrl}
+                        name={doc.name}
+                        alt={`${doc.name}, ${doc.roleTitle || 'therapist'}`}
+                        width={224}
+                        height={224}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="font-editorial text-2xl text-stone-900 dark:text-rose-100 italic font-normal">
+                        {doc.name}
+                      </h3>
+                      <p className="text-sm font-semibold text-[#8f2940] dark:text-rose-300">
+                        {doc.qualification}
+                      </p>
+                      <p className="text-base text-stone-700 dark:text-stone-300 leading-[1.6]">
+                        {doc.experience}+ years clinical experience • {doc.specialization}
+                      </p>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <h3 className="font-editorial text-2xl text-stone-900 dark:text-rose-100 italic font-normal">
-                      {doc.name}
-                    </h3>
-                    <p className="text-sm font-semibold text-[#8f2940] dark:text-rose-300">
-                      {doc.qualification}
-                    </p>
-                    <p className="text-base text-stone-700 dark:text-stone-300 leading-[1.6]">
-                      {doc.experienceYears}+ years clinical experience • {doc.specialization}
-                    </p>
-                  </div>
-                </div>
 
-                <div className="pt-2">
-                  <Link
-                    to="/therapists"
-                    className="inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-[#8f2940] dark:text-rose-300 hover:underline"
-                  >
-                    <span>Read {doc.name.replace(/^Dr\.\s+/i, '').split(' ')[0]}&apos;s full profile</span>
-                    <ArrowRight aria-hidden="true" className="w-4 h-4" />
-                  </Link>
-                </div>
-              </article>
-            ))}
+                  <div className="pt-2">
+                    <Link
+                      to={`/therapists/${doc.slug}`}
+                      className="inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-[#8f2940] dark:text-rose-300 hover:underline"
+                    >
+                      <span>Read {doc.name.replace(/^Dr\.\s+/i, '').split(' ')[0]}&apos;s full profile</span>
+                      <ArrowRight aria-hidden="true" className="w-4 h-4" />
+                    </Link>
+                  </div>
+                </article>
+              ))
+            )}
           </div>
         </section>
 

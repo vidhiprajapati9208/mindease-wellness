@@ -59,7 +59,16 @@ npm run install-all
 ```
 *(Or install in both folders: `cd server && npm install` then `cd ../client && npm install`)*
 
-### 2. Run Both Server & Client Concurrently
+### 2. Environment Setup
+1. Copy `server/.env.example` to `server/.env` and configure `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and SMTP settings (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM`).
+2. Copy `client/.env.example` to `client/.env` (`VITE_API_URL=/api` locally).
+3. Initialize your first admin account from env vars:
+   ```bash
+   cd server
+   npm run seed:admin
+   ```
+
+### 3. Run Locally
 From the root directory:
 ```bash
 npm run dev
@@ -69,11 +78,29 @@ npm run dev
 
 ---
 
-## 🔑 Demo & Presentation Login Credentials
+## 🔐 Role & Onboarding Architecture
 
-| Role | Email | Password | Access |
-| :--- | :--- | :--- | :--- |
-| **Admin / Clinic Staff** | `admin@mindease.com` (or `kp123@me.com`) | `admin123` | Clinic Roster, Master Schedule, Add Patients |
-| **Patient** | `patient@mindease.com` | `patient123` | Book Appointments, View Blogs, AI Chat |
+- **Patients**: Publicly register via `/register`, verify email using a 6-digit 15-minute OTP, browse approved therapists, and book/manage sessions.
+- **Doctors & Clinic Staff**: Invited directly by an **Admin** under Dashboard -> **Manage Team**. Invited members activate their own password via a 24-hour email link (`/accept-invite`).
+- **Doctor Public Approval**: Newly invited doctors remain hidden from public listings and bookings until explicitly approved by an Admin.
 
-*(Quick-login one-click buttons are also provided on the Login screen for smooth demonstrations!)*
+---
+
+## 🚀 Deployment Order (Render + Vercel)
+
+1. **Deploy Backend on Render (`server/`):**
+   - Root Directory: `server` | Build Command: `npm install` | Start Command: `npm start`
+   - Set Environment Variables on Render:
+     - `NODE_ENV=production`
+     - `MONGO_URI=<your-mongodb-atlas-uri>`
+     - `JWT_SECRET=<strong-random-64-char-secret>`
+     - `CLIENT_URL=https://<your-vercel-app>.vercel.app`
+     - `ADMIN_EMAIL=<your-real-admin-email>`
+     - `ADMIN_PASSWORD=<strong-admin-password>`
+     - `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM`
+   - Run `npm run seed:admin` once in the Render Shell (or locally against `MONGO_URI`).
+2. **Deploy Frontend on Vercel (`client/`):**
+   - Root Directory: `client` | Build Command: `npm run build` | Output Directory: `dist`
+   - Set Environment Variable on Vercel:
+     - `VITE_API_URL=https://<your-render-service>.onrender.com/api`
+3. **Verify CORS:** Ensure `CLIENT_URL` on Render matches the exact Vercel production URL (`https://...vercel.app`, no trailing slash) so cross-site `httpOnly` cookies (`SameSite=None; Secure`) work seamlessly.

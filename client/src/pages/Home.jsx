@@ -8,6 +8,7 @@ import {
   Phone,
 } from 'lucide-react';
 import TherapistAvatar from '../components/TherapistAvatar';
+import api from '../services/api';
 
 const BreathingSanctuary = lazy(() => import('../components/BreathingSanctuary'));
 
@@ -51,31 +52,21 @@ const OFFERING_CARDS = [
   },
 ];
 
-const DOCTORS = [
-  {
-    name: 'Dr. Emily Chen, PhD',
-    role: 'Clinical Psychologist',
-    spec: 'Anxiety, Panic & Burnout Specialist',
-    exp: '12+ Years Exp',
-    img: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&fm=webp&w=400&q=75',
-  },
-  {
-    name: 'Dr. Marcus Johnson, PsyD',
-    role: 'Licensed Marriage & Family Counselor',
-    spec: 'Couples & Relational Dynamics',
-    exp: '10+ Years Exp',
-    img: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&fm=webp&w=400&q=75',
-  },
-  {
-    name: 'Sarah Williams, LCSW',
-    role: 'Clinical Social Worker',
-    spec: 'Trauma & Depression Recovery',
-    exp: '8+ Years Exp',
-    img: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&fm=webp&w=400&q=75',
-  },
-];
+const Home = () => {
+  const navigate = useNavigate();
+  const [doctors, setDoctors] = useState([]);
+  const [openFaq, setOpenFaq] = useState(null);
 
-const FAQS = [
+  useEffect(() => {
+    api
+      .get('/therapists')
+      .then((res) => {
+        if (Array.isArray(res.data)) {
+          setDoctors(res.data.slice(0, 3));
+        }
+      })
+      .catch(() => setDoctors([]));
+  }, []);
   {
     q: 'How does online therapy on MindEase work?',
     a: 'After selecting your preferred clinical specialist, you choose an online video slot. You receive an encrypted HIPAA-compliant meeting link with zero software installation required. Simply open it on your phone or computer.',
@@ -485,46 +476,55 @@ const Home = () => {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {DOCTORS.map((doc) => {
-              const firstName = getFirstName(doc.name);
-              return (
-                <article
-                  key={doc.name}
-                  className="bg-white dark:bg-[#1e111b] rounded-3xl overflow-hidden card-soft-rose border border-[#f0dbd7] dark:border-[#3e2237] p-6 text-center space-y-4 card-hover-lift"
-                >
-                  <div className="w-32 h-32 rounded-full overflow-hidden mx-auto border-4 border-[#faecea] dark:border-[#381f32] shadow-md">
-                    <TherapistAvatar
-                      src={doc.img}
-                      name={doc.name}
-                      alt={`${doc.name}, ${doc.role}`}
-                      width={256}
-                      height={256}
-                    />
-                  </div>
-                  <div>
-                    <h3 className="font-editorial text-2xl font-normal italic text-stone-900 dark:text-rose-100">
-                      {doc.name}
-                    </h3>
-                    <p className="text-xs text-[#8f2940] dark:text-rose-300 font-semibold tracking-wide uppercase mt-1">
-                      {doc.role}
-                    </p>
-                    <p className="text-sm text-stone-700 dark:text-stone-300 mt-1.5">
-                      {doc.spec} • {doc.exp}
-                    </p>
-                  </div>
-                  <div className="pt-2">
-                    <Link
-                      to={`/book?doctor=${encodeURIComponent(doc.name)}`}
-                      className="inline-block w-full py-2.5 rounded-full bg-[#faecea] dark:bg-[#2a1725] hover:bg-dustyRose hover:text-white text-[#8f2940] dark:text-rose-200 border border-[#e3c3bd] dark:border-pink-500/30 text-xs font-semibold uppercase tracking-wider transition-all"
-                    >
-                      Book with {firstName}
-                    </Link>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          {doctors.length === 0 ? (
+            <div className="bg-white dark:bg-[#1e111b] rounded-3xl p-8 border border-[#f0dbd7] dark:border-[#3e2237] text-center text-sm text-stone-600 dark:text-stone-300">
+              Our approved clinical team directory is updated live from MindEase practitioners.{' '}
+              <Link to="/therapists" className="font-semibold text-[#8f2940] dark:text-rose-300 underline">
+                Browse Therapists Directory
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+              {doctors.map((doc) => {
+                const firstName = getFirstName(doc.name);
+                return (
+                  <article
+                    key={doc._id || doc.slug || doc.name}
+                    className="bg-white dark:bg-[#1e111b] rounded-3xl overflow-hidden card-soft-rose border border-[#f0dbd7] dark:border-[#3e2237] p-6 text-center space-y-4 card-hover-lift"
+                  >
+                    <div className="w-32 h-32 rounded-full overflow-hidden mx-auto border-4 border-[#faecea] dark:border-[#381f32] shadow-md">
+                      <TherapistAvatar
+                        src={doc.imageUrl}
+                        name={doc.name}
+                        alt={`${doc.name}, ${doc.roleTitle || 'therapist'}`}
+                        width={256}
+                        height={256}
+                      />
+                    </div>
+                    <div>
+                      <h3 className="font-editorial text-2xl font-normal italic text-stone-900 dark:text-rose-100">
+                        {doc.name}
+                      </h3>
+                      <p className="text-xs text-[#8f2940] dark:text-rose-300 font-semibold tracking-wide uppercase mt-1">
+                        {doc.qualification || doc.roleTitle}
+                      </p>
+                      <p className="text-sm text-stone-700 dark:text-stone-300 mt-1.5">
+                        {doc.specialization} • {doc.experience}+ Years Exp
+                      </p>
+                    </div>
+                    <div className="pt-2">
+                      <Link
+                        to={`/book?therapistId=${encodeURIComponent(doc._id || '')}&doctor=${encodeURIComponent(doc.name)}`}
+                        className="inline-block w-full py-2.5 rounded-full bg-[#faecea] dark:bg-[#2a1725] hover:bg-dustyRose hover:text-white text-[#8f2940] dark:text-rose-200 border border-[#e3c3bd] dark:border-pink-500/30 text-xs font-semibold uppercase tracking-wider transition-all"
+                      >
+                        Book with {firstName}
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* =========================================================================

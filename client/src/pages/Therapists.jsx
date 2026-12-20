@@ -38,24 +38,23 @@ const toSlug = (name = '') =>
     .replace(/^-|-$/g, '');
 
 const enrichDoctor = (doc) => {
-  const base =
-    SITE_CONFIG.team.find(
-      (item) => item.name.toLowerCase() === (doc.name || '').toLowerCase()
-    ) || {};
-
   return {
-    ...base,
     ...doc,
-    slug: doc.slug || base.slug || toSlug(doc.name),
-    firstName: doc.firstName || base.firstName || getFirstName(doc.name),
-    qualification: doc.qualification || base.qualification || 'Qualified Mental Health Clinician',
-    role: doc.role || doc.roleTitle || base.role || 'Mental Health Therapist',
-    experienceYears: doc.experienceYears || doc.experience || base.experienceYears || 5,
-    languages: doc.languages || base.languages || ['English'],
-    sessionModes: doc.sessionModes || base.sessionModes || ['Online', 'In-Person'],
-    nextAvailable: doc.nextAvailable || base.nextAvailable || 'Next available: Check calendar (Placeholder)',
-    summary: doc.summary || base.summary || (doc.bio ? `${doc.bio.slice(0, 110).trim()}...` : ''),
-    alt: doc.alt || base.alt || `${doc.name}, ${(doc.role || base.role || 'therapist').toLowerCase()}`,
+    slug: doc.slug || toSlug(doc.name),
+    firstName: doc.firstName || getFirstName(doc.name),
+    qualification: doc.qualification || 'Qualified Mental Health Clinician',
+    role: doc.roleTitle || doc.role || 'Clinical Therapist',
+    experienceYears: doc.experienceYears || doc.experience || 1,
+    languages: Array.isArray(doc.languages) && doc.languages.length ? doc.languages : ['English'],
+    sessionModes: Array.isArray(doc.sessionModes) && doc.sessionModes.length ? doc.sessionModes : ['Online', 'In-Person'],
+    nextAvailable:
+      Array.isArray(doc.availableDays) && doc.availableDays.length
+        ? `Available: ${doc.availableDays.join(', ')}`
+        : 'Check booking calendar',
+    summary:
+      doc.summary ||
+      (doc.bio ? `${doc.bio.slice(0, 120).trim()}...` : `${doc.specialization} practitioner.`),
+    alt: doc.alt || `${doc.name}, ${(doc.roleTitle || 'therapist').toLowerCase()}`,
   };
 };
 
@@ -83,50 +82,48 @@ const breadcrumbSchema = {
   ],
 };
 
-const itemListSchema = {
-  '@context': 'https://schema.org',
-  '@type': 'ItemList',
-  name: 'MindEase Online Therapists & Psychologists',
-  itemListElement: SITE_CONFIG.team.map((doc, idx) => ({
-    '@type': 'ListItem',
-    position: idx + 1,
-    item: {
-      '@type': 'Person',
-      name: doc.name,
-      jobTitle: doc.role,
-      image: doc.imageUrl,
-      url: `${SITE_CONFIG.siteUrl}/therapists/${doc.slug}`,
-    },
-  })),
-};
-
 const Therapists = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const specialtyParam = (searchParams.get('specialty') || 'all').toLowerCase();
 
-  const [therapists, setTherapists] = useState(() =>
-    SITE_CONFIG.team.map(enrichDoctor)
-  );
+  const [therapists, setTherapists] = useState([]);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
     const fetchTherapists = async () => {
       try {
         const res = await api.get('/therapists');
-        if (active && Array.isArray(res.data) && res.data.length > 0) {
+        if (active && Array.isArray(res.data)) {
           setTherapists(res.data.map(enrichDoctor));
         }
       } catch {
-        // Keep central config roster when offline
+        if (active) setTherapists([]);
       } finally {
         if (active) setLoading(false);
       }
     };
     fetchTherapists();
-    return () => {
+    const itemListSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'MindEase Online Therapists & Psychologists',
+    itemListElement: therapists.map((doc, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      item: {
+        '@type': 'Person',
+        name: doc.name,
+        jobTitle: doc.role,
+        image: doc.imageUrl,
+        url: `${SITE_CONFIG.siteUrl}/therapists/${doc.slug}`,
+      },
+    })),
+  };
+
+  return () => {
       active = false;
     };
   }, []);
@@ -167,6 +164,23 @@ const Therapists = () => {
     return matchesSearch && matchesSpec;
   });
 
+  const itemListSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'MindEase Online Therapists & Psychologists',
+    itemListElement: therapists.map((doc, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      item: {
+        '@type': 'Person',
+        name: doc.name,
+        jobTitle: doc.role,
+        image: doc.imageUrl,
+        url: `${SITE_CONFIG.siteUrl}/therapists/${doc.slug}`,
+      },
+    })),
+  };
+
   return (
     <>
       <Helmet>
@@ -178,11 +192,11 @@ const Therapists = () => {
         <meta property="og:title" content={PAGE_TITLE} />
         <meta property="og:description" content={PAGE_DESCRIPTION} />
         <meta property="og:url" content={PAGE_URL} />
-        <meta property="og:image" content={SITE_CONFIG.team[0]?.imageUrl} />
+        <meta property="og:image" content={therapists[0]?.imageUrl || SITE_CONFIG.logoUrl} />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={PAGE_TITLE} />
         <meta name="twitter:description" content={PAGE_DESCRIPTION} />
-        <meta name="twitter:image" content={SITE_CONFIG.team[0]?.imageUrl} />
+        <meta name="twitter:image" content={therapists[0]?.imageUrl || SITE_CONFIG.logoUrl} />
         <script type="application/ld+json">{JSON.stringify(itemListSchema)}</script>
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
       </Helmet>
@@ -276,7 +290,24 @@ const Therapists = () => {
             <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 scrollbar-none" role="group" aria-label="Filter by specialty">
               {FILTER_OPTIONS.map((filter) => {
                 const isSelected = specialtyParam === filter.slug;
-                return (
+                const itemListSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'MindEase Online Therapists & Psychologists',
+    itemListElement: therapists.map((doc, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      item: {
+        '@type': 'Person',
+        name: doc.name,
+        jobTitle: doc.role,
+        image: doc.imageUrl,
+        url: `${SITE_CONFIG.siteUrl}/therapists/${doc.slug}`,
+      },
+    })),
+  };
+
+  return (
                   <button
                     key={filter.slug}
                     type="button"
@@ -425,7 +456,7 @@ const Therapists = () => {
                   {/* Primary Booking CTA */}
                   <div className="p-6 sm:p-7 pt-0">
                     <Link
-                      to={`/book?doctor=${encodeURIComponent(doc.name)}`}
+                      to={`/book?therapistId=${encodeURIComponent(doc._id || '')}&doctor=${encodeURIComponent(doc.name)}`}
                       className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest shadow-md shadow-dustyRose/25 hover:scale-[1.02] active:scale-98 transition-all duration-300"
                     >
                       <Calendar aria-hidden="true" className="w-4 h-4 shrink-0" />

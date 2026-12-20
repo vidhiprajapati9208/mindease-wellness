@@ -18,8 +18,9 @@ const BookAppointment = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isAdmin } = useAuth();
-  const preSelectedDoctor = searchParams.get('doctor') || 'Dr. Emily Chen, PhD';
+  const { user, isClinicTeam } = useAuth();
+  const preSelectedId = searchParams.get('therapistId') || '';
+  const preSelectedDoctor = searchParams.get('doctor') || '';
 
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({
@@ -27,6 +28,7 @@ const BookAppointment = () => {
     email: user?.email || '',
     phone: '',
     reason: '',
+    therapistId: preSelectedId,
     doctor: preSelectedDoctor,
     date: new Date().toISOString().split('T')[0],
     time: '10:00 AM',
@@ -34,6 +36,8 @@ const BookAppointment = () => {
   });
 
   const [therapists, setTherapists] = useState([]);
+  const [loadingTherapists, setLoadingTherapists] = useState(true);
+  const [bookedSlots, setBookedSlots] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [bookingConfirmed, setBookingConfirmed] = useState(false);
   const [appointmentResult, setAppointmentResult] = useState(null);
@@ -41,11 +45,44 @@ const BookAppointment = () => {
   const [bookingError, setBookingError] = useState('');
 
   useEffect(() => {
-    const doctorParam = searchParams.get('doctor');
-    if (doctorParam) {
-      setFormData((prev) => ({ ...prev, doctor: doctorParam }));
-    }
-  }, [searchParams]);
+    const fetchTherapists = async () => {
+      setLoadingTherapists(true);
+      try {
+        const res = await api.get('/therapists');
+        const list = Array.isArray(res.data) ? res.data : [];
+        setTherapists(list);
+        if (list.length > 0) {
+          const matched =
+            list.find((d) => d._id === preSelectedId) ||
+            list.find((d) => d.name.toLowerCase() === preSelectedDoctor.toLowerCase()) ||
+            list[0];
+          setFormData((prev) => ({
+            ...prev,
+            therapistId: matched._id,
+            doctor: matched.name,
+            time: matched.availableSlots?.[0] || prev.time,
+          }));
+        }
+      } catch {
+        setTherapists([]);
+      } finally {
+        setLoadingTherapists(false);
+      }
+    };
+    fetchTherapists();
+  }, [preSelectedId, preSelectedDoctor]);
+
+  useEffect(() => {
+    if (!formData.therapistId || !formData.date) return;
+    api
+      .get(
+        `/appointments/booked-slots?therapistId=${encodeURIComponent(
+          formData.therapistId
+        )}&date=${encodeURIComponent(formData.date)}`
+      )
+      .then((res) => setBookedSlots(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setBookedSlots([]));
+  }, [formData.therapistId, formData.date]);
 
   useEffect(() => {
     if (user) {
@@ -57,26 +94,24 @@ const BookAppointment = () => {
     }
   }, [user]);
 
-  useEffect(() => {
-    const fetchTherapists = async () => {
-      try {
-        const res = await api.get('/therapists');
-        if (res.data && res.data.length > 0) {
-          setTherapists(res.data);
-        }
-      } catch (e) {
-        setTherapists([
-          { name: 'Dr. Emily Chen, PhD' },
-          { name: 'Dr. Marcus Johnson, PsyD' },
-          { name: 'Sarah Williams, LCSW' },
-        ]);
-      }
-    };
-    fetchTherapists();
-  }, []);
+  const selectedTherapist = therapists.find((d) => d._id === formData.therapistId);
+  const slotChoices =
+    selectedTherapist?.availableSlots?.length > 0
+      ? selectedTherapist.availableSlots
+      : availableSlots;
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    if (name === 'therapistId') {
+      const found = therapists.find((d) => d._id === value);
+      setFormData((prev) => ({
+        ...prev,
+        therapistId: value,
+        doctor: found?.name || '',
+      }));
+      return;
+    }
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleNext = (e) => {
@@ -95,16 +130,14 @@ const BookAppointment = () => {
     setBookingError('');
     try {
       const payload = {
-        ...(isAdmin ? { patientName: formData.fullName, patientEmail: formData.email } : {}),
+        ...(isClinicTeam ? { patientName: formData.fullName, patientEmail: formData.email } : {}),
+        therapistId: formData.therapistId,
         patientPhone: formData.phone,
-        therapistName: formData.doctor,
-        therapistRole: 'Provider',
         date: formData.date,
         time: formData.time,
         issue: formData.reason,
         clinicalDetails: formData.reason || 'General wellness consultation',
         type: formData.sessionType,
-        status: 'Upcoming',
       };
 
       const res = await api.post('/appointments', payload);
@@ -166,10 +199,10 @@ const BookAppointment = () => {
 
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
             <button
-              onClick={() => navigate(isAdmin ? '/dashboard' : '/profile')}
+              onClick={() => navigate(isClinicTeam ? '/dashboard' : '/profile')}
               className="px-8 py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest shadow-md shadow-dustyRose/25 transition-all cursor-pointer"
             >
-              {isAdmin ? 'View In Clinic Dashboard' : 'View My Sessions'}
+              {isClinicTeam ? 'View In Clinic Dashboard' : 'View My Sessions'}
             </button>
             <button
               onClick={() => {
@@ -344,21 +377,28 @@ const BookAppointment = () => {
             <div className="space-y-6">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 dark:text-stone-300 mb-1.5">
-                  Choose Clinical Guide
+                  Choose Approved Therapist
                 </label>
-                <select
-                  name="doctor"
-                  value={formData.doctor}
-                  onChange={handleChange}
-                  className="w-full px-4 py-3 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:border-dustyRose"
-                >
-                  {therapists.map((doc, idx) => (
-                    <option key={idx} value={doc.name}>
-                      {doc.name} {doc.specialization ? `— ${doc.specialization}` : ''}
-                    </option>
-                  ))}
-                  <option value="Unassigned Provider">Next Available Specialist</option>
-                </select>
+                {loadingTherapists ? (
+                  <p className="text-xs text-stone-500">Loading approved clinicians...</p>
+                ) : therapists.length === 0 ? (
+                  <p className="text-xs text-rose-700 dark:text-rose-300">
+                    No approved therapists are currently available. Please check back soon.
+                  </p>
+                ) : (
+                  <select
+                    name="therapistId"
+                    value={formData.therapistId}
+                    onChange={handleChange}
+                    className="w-full px-4 py-3 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:border-dustyRose"
+                  >
+                    {therapists.map((doc) => (
+                      <option key={doc._id} value={doc._id}>
+                        {doc.name} {doc.specialization ? `— ${doc.specialization}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -396,20 +436,26 @@ const BookAppointment = () => {
                   Select Calming Time Slot
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {availableSlots.map((slot) => (
-                    <button
-                      type="button"
-                      key={slot}
-                      onClick={() => setFormData({ ...formData, time: slot })}
-                      className={`py-2.5 px-3 rounded-2xl text-xs font-semibold border transition-all cursor-pointer ${
-                        formData.time === slot
-                          ? 'bg-dustyRose text-white border-dustyRose shadow-md shadow-dustyRose/25 scale-105'
-                          : 'bg-[#faecea] dark:bg-[#2a1725] text-stone-700 dark:text-stone-300 border-[#ecd8d4] dark:border-pink-500/20 hover:border-dustyRose'
-                      }`}
-                    >
-                      {slot}
-                    </button>
-                  ))}
+                  {slotChoices.map((slot) => {
+                    const isBooked = bookedSlots.includes(slot);
+                    return (
+                      <button
+                        type="button"
+                        key={slot}
+                        disabled={isBooked}
+                        onClick={() => setFormData({ ...formData, time: slot })}
+                        className={`py-2.5 px-3 rounded-2xl text-xs font-semibold border transition-all ${
+                          isBooked
+                            ? 'bg-stone-100 dark:bg-stone-900 text-stone-400 border-stone-200 dark:border-stone-800 cursor-not-allowed line-through'
+                            : formData.time === slot
+                            ? 'bg-dustyRose text-white border-dustyRose shadow-md shadow-dustyRose/25 scale-105 cursor-pointer'
+                            : 'bg-[#faecea] dark:bg-[#2a1725] text-stone-700 dark:text-stone-300 border-[#ecd8d4] dark:border-pink-500/20 hover:border-dustyRose cursor-pointer'
+                        }`}
+                      >
+                        {slot}{isBooked ? ' (Booked)' : ''}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -424,8 +470,9 @@ const BookAppointment = () => {
                 </button>
                 <button
                   type="button"
+                  disabled={!formData.therapistId}
                   onClick={() => setStep(3)}
-                  className="px-8 py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest shadow-md shadow-dustyRose/25 hover:scale-105 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+                  className="px-8 py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover disabled:opacity-50 text-white text-xs font-semibold uppercase tracking-widest shadow-md shadow-dustyRose/25 hover:scale-105 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
                 >
                   <span>Review Booking</span>
                   <ArrowRight className="w-4 h-4" />
