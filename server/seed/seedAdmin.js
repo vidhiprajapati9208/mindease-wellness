@@ -47,9 +47,8 @@ const seedAdmin = async () => {
     if (existing) {
       existing.password = hashedPassword;
       existing.role = 'admin';
-      existing.isVerified = true;
       existing.isActive = true;
-      existing.inviteAccepted = true;
+      existing.mustChangePassword = false;
       existing.failedLoginAttempts = 0;
       existing.lockUntil = null;
       await existing.save();
@@ -60,9 +59,8 @@ const seedAdmin = async () => {
         email: normalizedEmail,
         password: hashedPassword,
         role: 'admin',
-        isVerified: true,
         isActive: true,
-        inviteAccepted: true,
+        mustChangePassword: false,
       });
       console.log(`✅ Created initial admin account (${normalizedEmail}).`);
     }

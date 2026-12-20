@@ -15,7 +15,7 @@ const userSchema = new mongoose.Schema({
   },
   password: {
     type: String,
-    default: null,
+    required: true,
   },
   role: {
     type: String,
@@ -26,41 +26,13 @@ const userSchema = new mongoose.Schema({
     type: String,
     default: '',
   },
-  isVerified: {
-    type: Boolean,
-    default: false,
-  },
   isActive: {
     type: Boolean,
     default: true,
   },
-  inviteAccepted: {
+  mustChangePassword: {
     type: Boolean,
     default: false,
-  },
-  verificationOtpHash: {
-    type: String,
-    default: null,
-  },
-  verificationOtpExpires: {
-    type: Date,
-    default: null,
-  },
-  inviteTokenHash: {
-    type: String,
-    default: null,
-  },
-  inviteExpires: {
-    type: Date,
-    default: null,
-  },
-  resetTokenHash: {
-    type: String,
-    default: null,
-  },
-  resetExpires: {
-    type: Date,
-    default: null,
   },
   failedLoginAttempts: {
     type: Number,

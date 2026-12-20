@@ -23,15 +23,13 @@ const requireAuth = async (req, res, next) => {
     if (!user.isActive) {
       return res.status(403).json({ message: 'Account is deactivated. Contact an administrator.' });
     }
-    if (!user.isVerified) {
-      return res.status(403).json({ message: 'Email verification is required.' });
-    }
 
     req.user = {
       id: user._id.toString(),
       name: user.name,
       email: user.email,
       role: user.role,
+      mustChangePassword: Boolean(user.mustChangePassword),
     };
     next();
   } catch (error) {
