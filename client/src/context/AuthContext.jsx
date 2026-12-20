@@ -3,124 +3,140 @@ import api from '../services/api';
 
 const AuthContext = createContext();
 
-const getStoredUser = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const saved = localStorage.getItem('mindease_user') || localStorage.getItem('mindcare_user');
-    return saved ? JSON.parse(saved) : null;
-  } catch {
-    localStorage.removeItem('mindease_user');
-    localStorage.removeItem('mindcare_user');
-    return null;
-  }
-};
-
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(getStoredUser);
-  const [token, setToken] = useState(() => {
-    if (typeof window === 'undefined') return null;
-    return localStorage.getItem('mindease_token') || localStorage.getItem('mindcare_token') || null;
-  });
+  const [user, setUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    if (token) {
-      localStorage.setItem('mindease_token', token);
-    } else {
-      localStorage.removeItem('mindease_token');
-      localStorage.removeItem('mindcare_token');
+  const refreshSession = async () => {
+    if (typeof window === 'undefined') {
+      setAuthChecking(false);
+      return;
     }
-
-    if (user) {
-      localStorage.setItem('mindease_user', JSON.stringify(user));
-    } else {
-      localStorage.removeItem('mindease_user');
-      localStorage.removeItem('mindcare_user');
-    }
-  }, [token, user]);
-
-  useEffect(() => {
-    const handleUnauthorized = () => {
+    try {
+      const res = await api.get('/auth/me');
+      if (res.data?.email) {
+        setUser(res.data);
+      } else {
+        setUser(null);
+      }
+    } catch {
       setUser(null);
-      setToken(null);
-    };
+    } finally {
+      setAuthChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshSession();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleUnauthorized = () => setUser(null);
     window.addEventListener('mindease:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('mindease:unauthorized', handleUnauthorized);
   }, []);
 
-  // Validate stored token on initial mount so expired/mock tokens are cleared immediately
-  useEffect(() => {
-    const verifySession = async () => {
-      if (!token) return;
-      try {
-        const res = await api.get('/auth/me');
-        if (res.data) {
-          setUser({
-            id: res.data._id || res.data.id,
-            name: res.data.name,
-            email: res.data.email,
-            role: res.data.role,
-          });
-        }
-      } catch {
-        // 401 interceptor handles clearing invalid/expired tokens
-      }
-    };
-    verifySession();
-  }, []);
-
-  const login = async (email, password) => {
+  const login = async (email, password, portal = 'patient') => {
     setLoading(true);
     try {
-      const response = await api.post('/auth/login', { email, password });
-      const { token: jwtToken, user: userData } = response.data;
-      setToken(jwtToken);
+      const response = await api.post('/auth/login', { email, password, portal });
+      const { user: userData } = response.data;
       setUser(userData);
       return { success: true, user: userData };
     } catch (error) {
-      const message = error.response?.data?.message || 'Unable to sign in. Please check your credentials and try again.';
-      return { success: false, message };
+      const data = error.response?.data || {};
+      return {
+        success: false,
+        message: data.message || 'Unable to sign in. Please check your credentials and try again.',
+        requiresVerification: Boolean(data.requiresVerification),
+        email: data.email || email,
+      };
     } finally {
       setLoading(false);
     }
   };
 
-  const register = async (name, email, password) => {
+  const register = async (name, email, password, phone = '') => {
     setLoading(true);
     try {
-      const response = await api.post('/auth/register', { name, email, password });
-      const { token: jwtToken, user: userData } = response.data;
-      setToken(jwtToken);
-      setUser(userData);
-      return { success: true, user: userData };
+      const response = await api.post('/auth/register', { name, email, password, phone });
+      return {
+        success: true,
+        requiresVerification: true,
+        email: response.data?.email || email,
+        message: response.data?.message || 'Verification code sent to your email.',
+      };
     } catch (error) {
-      const message = error.response?.data?.message || 'Registration failed. Please check your details and try again.';
-      return { success: false, message };
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Registration failed. Please check your details and try again.',
+      };
     } finally {
       setLoading(false);
     }
   };
 
-  const logout = () => {
-    setUser(null);
-    setToken(null);
-    localStorage.removeItem('mindease_token');
-    localStorage.removeItem('mindease_user');
-    localStorage.removeItem('mindcare_token');
-    localStorage.removeItem('mindcare_user');
+  const verifyEmail = async (email, otp) => {
+    setLoading(true);
+    try {
+      const response = await api.post('/auth/verify-email', { email, otp });
+      setUser(response.data.user);
+      return { success: true, user: response.data.user, message: response.data.message };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Invalid or expired verification code.',
+      };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendOtp = async (email) => {
+    setLoading(true);
+    try {
+      const response = await api.post('/auth/resend-otp', { email });
+      return { success: true, message: response.data.message };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Failed to resend verification code.',
+      };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // Ignore network errors on sign out
+    } finally {
+      setUser(null);
+    }
   };
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        token,
+        authChecking,
         isAdmin: user?.role === 'admin',
-        isAuthenticated: !!(user && token),
+        isStaff: user?.role === 'staff',
+        isDoctor: user?.role === 'doctor',
+        isPatient: user?.role === 'patient',
+        isClinicTeam: ['admin', 'staff'].includes(user?.role),
+        isAuthenticated: Boolean(user),
         loading,
         login,
         register,
+        verifyEmail,
+        resendOtp,
         logout,
+        refreshSession,
       }}
     >
       {children}
