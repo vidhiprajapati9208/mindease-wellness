@@ -52,21 +52,7 @@ const OFFERING_CARDS = [
   },
 ];
 
-const Home = () => {
-  const navigate = useNavigate();
-  const [doctors, setDoctors] = useState([]);
-  const [openFaq, setOpenFaq] = useState(null);
-
-  useEffect(() => {
-    api
-      .get('/therapists')
-      .then((res) => {
-        if (Array.isArray(res.data)) {
-          setDoctors(res.data.slice(0, 3));
-        }
-      })
-      .catch(() => setDoctors([]));
-  }, []);
+const FAQS = [
   {
     q: 'How does online therapy on MindEase work?',
     a: 'After selecting your preferred clinical specialist, you choose an online video slot. You receive an encrypted HIPAA-compliant meeting link with zero software installation required. Simply open it on your phone or computer.',
@@ -155,10 +141,19 @@ const BreathingFallback = (
 const Home = () => {
   const [openFaq, setOpenFaq] = useState(0);
   const [isClient, setIsClient] = useState(false);
+  const [doctors, setDoctors] = useState([]);
   const navigate = useNavigate();
 
   useEffect(() => {
     setIsClient(true);
+    api
+      .get('/therapists')
+      .then((res) => {
+        if (Array.isArray(res.data)) {
+          setDoctors(res.data.slice(0, 3));
+        }
+      })
+      .catch(() => setDoctors([]));
   }, []);
 
   return (

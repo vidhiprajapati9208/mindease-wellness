@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const User = require('../models/User');
 const { COOKIE_NAME, requireAuth, requireRole } = require('../middleware/auth');
 const {
