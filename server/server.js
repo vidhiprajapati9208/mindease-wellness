@@ -19,6 +19,8 @@ const PORT = process.env.PORT || 5000;
 // Behind Render / reverse proxy so secure cookies & rate-limit IPs work accurately
 app.set('trust proxy', 1);
 
+const DEFAULT_PROD_ORIGIN = 'https://mindease-wellness-xi.vercel.app';
+
 // Strict CORS with credentials for Vercel frontend + local dev
 const parseAllowedOrigins = () => {
   const configured = (process.env.CLIENT_URL || '')
@@ -26,27 +28,41 @@ const parseAllowedOrigins = () => {
     .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
-  if (process.env.NODE_ENV !== 'production') {
-    if (!configured.includes('http://localhost:5173')) configured.push('http://localhost:5173');
-    if (!configured.includes('http://127.0.0.1:5173')) configured.push('http://127.0.0.1:5173');
+  if (process.env.NODE_ENV === 'production') {
+    if (configured.length === 0) {
+      configured.push(DEFAULT_PROD_ORIGIN);
+    }
+  } else {
+    ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:3000'].forEach((devOrigin) => {
+      if (!configured.includes(devOrigin)) {
+        configured.push(devOrigin);
+      }
+    });
   }
+
   return configured;
 };
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin) return callback(null, true); // Allow server-to-server / curl without Origin
-      const allowed = parseAllowedOrigins();
-      const normalizedOrigin = origin.replace(/\/+$/, '');
-      if (allowed.includes(normalizedOrigin)) {
-        return callback(null, true);
-      }
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
-    },
-    credentials: true,
-  })
-);
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true); // Allow curl / server-to-server requests without Origin
+    const allowed = parseAllowedOrigins();
+    const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+    if (allowed.includes(normalizedOrigin)) {
+      return callback(null, true);
+    }
+    const err = new Error(`Origin not allowed by CORS: ${origin}`);
+    err.status = 403;
+    err.blockedOrigin = normalizedOrigin;
+    err.allowedOrigins = allowed;
+    return callback(err);
+  },
+  credentials: true,
+  optionsSuccessStatus: 204,
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 app.use(cookieParser());
 app.use(express.json());
@@ -84,6 +100,19 @@ app.get('/api/health', (req, res) => {
     version: '2.0.0',
     timestamp: new Date().toISOString(),
   });
+});
+
+// Clean JSON 403 response for CORS rejections (never leak stack traces)
+app.use((err, req, res, next) => {
+  if (err && err.blockedOrigin) {
+    console.warn(
+      `CORS blocked origin: ${err.blockedOrigin} | Allowed: ${err.allowedOrigins.join(', ')}`
+    );
+    return res.status(403).json({
+      message: 'CORS policy blocked this request origin.',
+    });
+  }
+  return next(err);
 });
 
 const startServer = async () => {
