@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>MindEase Wellness Sanctuary — Wellness Journal</title>
+    <link>https://mindease-wellness.vercel.app/blog</link>
+    <atom:link href="https://mindease-wellness.vercel.app/rss.xml" rel="self" type="application/rss+xml" />
+    <description>Mental health articles, grounding practices, and compassionate clinical insights from licensed therapists at MindEase Wellness Sanctuary in India.</description>
+    <language>en-in</language>
+    <lastBuildDate>Wed, 01 Apr 2026 09:00:00 GMT</lastBuildDate>
+    <item>
+      <title>How to Manage Daily Anxiety Without Feeling Overwhelmed</title>
+      <link>https://mindease-wellness.vercel.app/blog/how-to-manage-daily-anxiety-without-feeling-overwhelmed</link>
+      <guid isPermaLink="true">https://mindease-wellness.vercel.app/blog/how-to-manage-daily-anxiety-without-feeling-overwhelmed</guid>
+      <category>Anxiety &amp; Stress</category>
+      <pubDate>Thu, 19 Mar 2026 09:00:00 GMT</pubDate>
+      <description>Gentle, therapist-guided grounding exercises and cognitive strategies to calm daily anxiety without overwhelming your schedule.</description>
+    </item>
+    <item>
+      <title>5 Warning Signs That You Might Be Approaching Severe Burnout</title>
+      <link>https://mindease-wellness.vercel.app/blog/5-warning-signs-approaching-severe-burnout</link>
+      <guid isPermaLink="true">https://mindease-wellness.vercel.app/blog/5-warning-signs-approaching-severe-burnout</guid>
+      <category>Stress &amp; Burnout</category>
+      <pubDate>Sun, 08 Mar 2026 09:00:00 GMT</pubDate>
+      <description>Learn to spot emotional exhaustion, cynical detachment, and physical fatigue early—plus sustainable steps toward recovery.</description>
+    </item>
+    <item>
+      <title>A Therapist's Top 3 Daily Mental Wellness Tips</title>
+      <link>https://mindease-wellness.vercel.app/blog/therapists-top-3-daily-mental-wellness-tips</link>
+      <guid isPermaLink="true">https://mindease-wellness.vercel.app/blog/therapists-top-3-daily-mental-wellness-tips</guid>
+      <category>Wellness</category>
+      <pubDate>Sat, 28 Feb 2026 09:00:00 GMT</pubDate>
+      <description>Three realistic five-minute habits to protect your morning calm, steady afternoon energy, and cultivate everyday self-compassion.</description>
+    </item>
+    <item>
+      <title>Navigating Life Transitions and Emotional Grief</title>
+      <link>https://mindease-wellness.vercel.app/blog/navigating-life-transitions-and-emotional-grief</link>
+      <guid isPermaLink="true">https://mindease-wellness.vercel.app/blog/navigating-life-transitions-and-emotional-grief</guid>
+      <category>Personal Growth</category>
+      <pubDate>Wed, 18 Feb 2026 09:00:00 GMT</pubDate>
+      <description>How to honour grief after bereavement, relocation, or major life shifts with patience, grounding routines, and gentle support.</description>
+    </item>
+    <item>
+      <title>How to Set Boundaries with Family Gently</title>
+      <link>https://mindease-wellness.vercel.app/blog/how-to-set-boundaries-with-family-gently</link>
+      <guid isPermaLink="true">https://mindease-wellness.vercel.app/blog/how-to-set-boundaries-with-family-gently</guid>
+      <category>Relationships</category>
+      <pubDate>Thu, 05 Feb 2026 09:00:00 GMT</pubDate>
+      <description>Practical, respectful phrasing to protect your time, privacy, and emotional peace with family while preserving warmth.</description>
+    </item>
+  </channel>
+</rss>

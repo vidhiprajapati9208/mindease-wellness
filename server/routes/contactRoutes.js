@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const ContactMessage = require('../models/ContactMessage');
+const { verifyToken, requireAdmin } = require('../middleware/auth');
 
 // POST /api/contact
 router.post('/', async (req, res) => {
@@ -24,8 +25,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// GET /api/contact
-router.get('/', async (req, res) => {
+// GET /api/contact (Admin only)
+router.get('/', verifyToken, requireAdmin, async (req, res) => {
   try {
     const messages = await ContactMessage.find().sort({ createdAt: -1 });
     res.json(messages);

@@ -33,8 +33,8 @@ const PatientProfile = () => {
     if (!user?.email) return;
     setLoading(true);
     try {
-      const res = await api.get(`/appointments?email=${encodeURIComponent(user.email)}`);
-      if (res.data) {
+      const res = await api.get('/appointments');
+      if (Array.isArray(res.data)) {
         setAppointments(res.data);
       }
     } catch (err) {
@@ -266,7 +266,9 @@ const PatientProfile = () => {
                   <div className="md:col-span-3 flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-2">
                     <span
                       className={`text-[11px] font-bold px-3 py-1 rounded-full ${
-                        apt.status === 'In Session'
+                        apt.status === 'Confirmed'
+                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-700'
+                          : apt.status === 'In Session'
                           ? 'bg-emerald-950 text-emerald-400 border border-emerald-800 animate-pulse'
                           : apt.status === 'Completed'
                           ? 'bg-blue-950 text-blue-400 border border-blue-800'
@@ -278,7 +280,7 @@ const PatientProfile = () => {
                       {apt.status}
                     </span>
 
-                    {apt.status === 'Upcoming' && (
+                    {(apt.status === 'Upcoming' || apt.status === 'Confirmed') && (
                       <button
                         onClick={() => handleCancelAppointment(apt._id)}
                         disabled={cancellingId === apt._id}

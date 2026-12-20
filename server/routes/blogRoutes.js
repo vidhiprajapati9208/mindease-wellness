@@ -1,12 +1,28 @@
 const express = require('express');
 const router = express.Router();
 const BlogPost = require('../models/BlogPost');
+const { verifyToken, requireAdmin } = require('../middleware/auth');
 
-// GET /api/blogs
+const toBlogPreview = (post) => {
+  const plainText = (post.content || '').replace(/\s+/g, ' ').trim();
+  const summary = plainText.length > 160 ? `${plainText.slice(0, 160).trim()}...` : plainText;
+  return {
+    _id: post._id,
+    title: post.title,
+    author: post.author,
+    category: post.category,
+    imageUrl: post.imageUrl,
+    readTime: post.readTime,
+    createdAt: post.createdAt,
+    summary
+  };
+};
+
+// GET /api/blogs (Public preview list — excludes full article content)
 router.get('/', async (req, res) => {
   try {
     const { category, search } = req.query;
-    let query = {};
+    const query = {};
 
     if (category && category !== 'All') {
       query.category = { $regex: category, $options: 'i' };
@@ -21,15 +37,15 @@ router.get('/', async (req, res) => {
     }
 
     const blogs = await BlogPost.find(query).sort({ createdAt: -1 });
-    res.json(blogs);
+    res.json(blogs.map(toBlogPreview));
   } catch (error) {
     console.error('Error fetching blogs:', error);
     res.status(500).json({ message: 'Failed to fetch blogs', error: error.message });
   }
 });
 
-// GET /api/blogs/:id
-router.get('/:id', async (req, res) => {
+// GET /api/blogs/:id (Authenticated — returns full article content)
+router.get('/:id', verifyToken, async (req, res) => {
   try {
     const blog = await BlogPost.findById(req.params.id);
     if (!blog) {
@@ -37,12 +53,15 @@ router.get('/:id', async (req, res) => {
     }
     res.json(blog);
   } catch (error) {
+    if (error.name === 'CastError') {
+      return res.status(404).json({ message: 'Blog post not found' });
+    }
     res.status(500).json({ message: 'Failed to fetch blog post', error: error.message });
   }
 });
 
-// POST /api/blogs
-router.post('/', async (req, res) => {
+// POST /api/blogs (Admin only)
+router.post('/', verifyToken, requireAdmin, async (req, res) => {
   try {
     const { title, content, author, category, imageUrl, readTime } = req.body;
     if (!title || !content || !author || !category) {
@@ -65,8 +84,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT /api/blogs/:id
-router.put('/:id', async (req, res) => {
+// PUT /api/blogs/:id (Admin only)
+router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
     const updated = await BlogPost.findByIdAndUpdate(req.params.id, req.body, { new: true });
     if (!updated) {
@@ -78,8 +97,8 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/blogs/:id
-router.delete('/:id', async (req, res) => {
+// DELETE /api/blogs/:id (Admin only)
+router.delete('/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
     const deleted = await BlogPost.findByIdAndDelete(req.params.id);
     if (!deleted) {

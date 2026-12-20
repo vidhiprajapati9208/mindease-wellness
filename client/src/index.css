@@ -5,6 +5,9 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
   }
 
   :root {
@@ -28,16 +31,29 @@
   }
 
   body {
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     background-color: var(--bg-main);
     color: #2b1822;
     transition: background-color 0.4s ease, color 0.4s ease;
   }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #8f2940;
+    outline-offset: 2px;
+  }
 }
 
 /* Editorial Serif Headings (Matching the "Blooming Rose" high-end aesthetic) */
 .font-editorial {
-  font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  font-family: 'Cormorant Garamond', Georgia, serif;
 }
 
 /* Light Mode Overrides */
@@ -46,7 +62,7 @@ html:not(.dark) body {
   color: #2b1822;
 }
 
-html:not(.dark) h1:not([class*="text-transparent"]),
+html:not(.dark) h1:not([class*="text-transparent"]):not(.hero-title),
 html:not(.dark) h2:not([class*="text-transparent"]),
 html:not(.dark) h3:not([class*="text-transparent"]),
 html:not(.dark) h4:not([class*="text-transparent"]) {

@@ -30,7 +30,7 @@ const therapistsData = [
     specialization: 'Clinical Social Worker • Trauma & Depression Recovery',
     experience: 8,
     bio: 'Sarah is deeply passionate about helping clients unburden themselves from past grief and trauma. Her approach is trauma-informed, deeply gentle, and paced entirely by what feels safe and comfortable to you.',
-    imageUrl: 'https://images.unsplash.com/photo-1594824813580-c11f7c5e532a?auto=format&fit=crop&w=600&q=80'
+    imageUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&fm=webp&w=600&q=75'
   }
 ];
 
@@ -192,52 +192,14 @@ const seedDB = async () => {
     await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 3000 });
     console.log('Connected to MongoDB for seeding...');
 
-    // Clean existing
-    await User.deleteMany({});
-    await Therapist.deleteMany({});
-    await Appointment.deleteMany({});
+    // Clean existing blog posts only (real users/therapists are created via admin & invite flow)
     await BlogPost.deleteMany({});
 
-    // 1. Seed Users (Admin & Patient)
-    const salt = await bcrypt.genSalt(10);
-    const adminPassword = await bcrypt.hash('admin123', salt);
-    const patientPassword = await bcrypt.hash('patient123', salt);
-
-    await User.create([
-      {
-        name: 'Clinic Staff Admin',
-        email: 'admin@mindease.com',
-        password: adminPassword,
-        role: 'admin'
-      },
-      {
-        name: 'Clinic Staff',
-        email: 'kp123@me.com',
-        password: adminPassword,
-        role: 'admin'
-      },
-      {
-        name: 'John Patient',
-        email: 'patient@mindease.com',
-        password: patientPassword,
-        role: 'patient'
-      }
-    ]);
-    console.log('✅ Users seeded (Admin: admin@mindease.com / admin123, Patient: patient@mindease.com / patient123)');
-
-    // 2. Seed Therapists
-    await Therapist.insertMany(therapistsData);
-    console.log(`✅ ${therapistsData.length} Therapists seeded`);
-
-    // 3. Seed Appointments
-    await Appointment.insertMany(appointmentsData);
-    console.log(`✅ ${appointmentsData.length} Appointments seeded`);
-
-    // 4. Seed Blogs
+    // Seed Blogs
     await BlogPost.insertMany(blogPostsData);
     console.log(`✅ ${blogPostsData.length} Blog Posts seeded`);
 
-    console.log('🎉 Database seeding complete!');
+    console.log('🎉 Content seeding complete! Run "npm run seed:admin" to initialize your admin account.');
     process.exit(0);
   } catch (error) {
     console.warn('⚠️ Seeding skipped or MongoDB not reachable:', error.message);

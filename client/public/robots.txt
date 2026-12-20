@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /profile
+Disallow: /login
+Disallow: /register
+Disallow: /api/
+
+Sitemap: https://mindease-wellness.vercel.app/sitemap.xml

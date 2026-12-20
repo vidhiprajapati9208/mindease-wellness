@@ -1,682 +1,1042 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import {
   Users,
-  Activity,
-  Clock,
   CalendarDays,
   Plus,
   RefreshCw,
   LogOut,
   X,
-  FileText,
-  User,
-  CheckCircle,
-  Stethoscope,
-  Trash2
+  UserPlus,
+  CheckCircle2,
+  KeyRound,
+  ShieldCheck,
+  Edit3,
 } from 'lucide-react';
 
-const initialRoster = [
-  {
-    _id: '1',
-    patientName: 'jhon doe',
-    patientId: 'L-1775824221026',
-    patientAge: 'N/A',
-    time: '10:00 AM',
-    type: 'In-Person',
-    status: 'Upcoming',
-    therapistName: 'Dr. Marcus Johnson',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'Pending Evaluation'
-  },
-  {
-    _id: '2',
-    patientName: 'viral darji',
-    patientId: 'L-1776054808031',
-    patientAge: 'N/A',
-    time: '10:00 AM',
-    type: 'In-Person',
-    status: 'In Session',
-    therapistName: 'Dr. Emily Chen',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'treatment plans'
-  },
-  {
-    _id: '3',
-    patientName: 'elis doe',
-    patientId: 'L-1775824268696',
-    patientAge: 'N/A',
-    time: '02:00 PM',
-    type: 'In-Person',
-    status: 'In Session',
-    therapistName: 'Unassigned Provider',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'treatment pain'
-  },
-  {
-    _id: '4',
-    patientName: 'john doe',
-    patientId: 'L-1775824221026',
-    patientAge: 'N/A',
-    time: '10:00 AM',
-    type: 'In-Person',
-    status: 'Completed',
-    therapistName: 'Dr. Emily Chen',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'treatment plan'
-  },
-  {
-    _id: '5',
-    patientName: 'Manual Patient',
-    patientId: 'L-1775030555600',
-    patientAge: 'N/A',
-    time: '11:00 AM',
-    type: 'In-Person',
-    status: 'In Session',
-    therapistName: 'Dr. Smith',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'Testing manual patient addition'
-  },
-  {
-    _id: '6',
-    patientName: 'Final Test',
-    patientId: 'L-1775030482382',
-    patientAge: 'N/A',
-    time: '09:00 AM',
-    type: 'In-Person',
-    status: 'Upcoming',
-    therapistName: 'Unassigned Provider',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'Routine checkup'
-  }
+const AVAILABLE_SLOTS = [
+  '09:00 AM',
+  '10:00 AM',
+  '11:30 AM',
+  '01:00 PM',
+  '02:30 PM',
+  '04:00 PM',
+  '05:15 PM',
 ];
 
 const Dashboard = () => {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const { user, isAdmin, logout } = useAuth();
 
-  const [roster, setRoster] = useState(initialRoster);
-  const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState('appointments'); // appointments | doctors | team (admin only)
+  const [appointments, setAppointments] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [team, setTeam] = useState([]);
   const [stats, setStats] = useState({
-    patientsToday: 6,
-    inSession: 3,
-    waitingRoom: 0,
-    providersActive: 3,
+    patientsToday: 0,
+    upcoming: 0,
+    confirmed: 0,
+    completed: 0,
+    providersActive: 0,
+    totalPatients: 0,
+    totalTeam: 0,
+    pendingDoctorApprovals: 0,
   });
 
-  // Modal states
-  const [showAddPatientModal, setShowAddPatientModal] = useState(false);
-  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
 
-  // New patient modal form fields matching Fig 14.12
-  const [newPatient, setNewPatient] = useState({
-    fullName: '',
-    age: '29',
-    scheduledTime: '03:00 PM',
-    doctor: 'Dr. Emily Chen',
-    doctorRole: 'Psychologist, Therapist...',
-    sessionType: 'In-Person',
-    clinicalDetails: '',
+  // Create Booking Modal
+  const [showBookingModal, setShowBookingModal] = useState(false);
+  const [bookingForm, setBookingForm] = useState({
+    patientName: '',
+    patientEmail: '',
+    patientPhone: '',
+    therapistId: '',
+    date: new Date().toISOString().split('T')[0],
+    time: '10:00 AM',
+    type: 'In-Person',
+    issue: '',
   });
+  const [submittingBooking, setSubmittingBooking] = useState(false);
 
-  const fetchRoster = async () => {
+  // Reschedule Modal
+  const [rescheduleTarget, setRescheduleTarget] = useState(null);
+  const [rescheduleForm, setRescheduleForm] = useState({
+    therapistId: '',
+    date: '',
+    time: '',
+    type: 'In-Person',
+  });
+  const [submittingReschedule, setSubmittingReschedule] = useState(false);
+
+  // Admin Add Team Member Form (no email invite — temporary password)
+  const [teamForm, setTeamForm] = useState({
+    name: '',
+    email: '',
+    role: 'doctor',
+    temporaryPassword: '',
+    specialization: '',
+    qualification: '',
+    experience: 3,
+    roleTitle: 'Clinical Therapist',
+  });
+  const [creatingMember, setCreatingMember] = useState(false);
+
+  // Admin Reset User Temporary Password Modal
+  const [allUsers, setAllUsers] = useState([]);
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetTempPassword, setResetTempPassword] = useState('');
+  const [resettingPassword, setResettingPassword] = useState(false);
+
+  const approvedDoctors = doctors.filter((d) => d.approved && d.isActive);
+
+  const fetchAll = async () => {
     setLoading(true);
+    setError('');
     try {
-      const res = await api.get('/appointments');
-      if (res.data && res.data.length > 0) {
-        // Map data to include display IDs if needed
-        const mapped = res.data.map((item, index) => ({
-          ...item,
-          patientId: item.patientId || `L-1775824${item._id?.slice(-6) || index + 1000}`,
-          clinicalDetails: item.clinicalDetails || item.issue || 'Routine checkup',
-        }));
-        setRoster(mapped);
+      const requests = [
+        api.get('/appointments'),
+        api.get('/appointments/stats'),
+        api.get('/therapists/all'),
+      ];
+      if (isAdmin) {
+        requests.push(api.get('/team'));
+        requests.push(api.get('/auth/users'));
       }
-      const statsRes = await api.get('/appointments/stats');
-      if (statsRes.data) {
-        setStats(statsRes.data);
+
+      const [apptsRes, statsRes, docsRes, teamRes, usersRes] = await Promise.all(requests);
+      setAppointments(Array.isArray(apptsRes.data) ? apptsRes.data : []);
+      if (statsRes.data) setStats(statsRes.data);
+      const docsList = Array.isArray(docsRes.data) ? docsRes.data : [];
+      setDoctors(docsList);
+      if (docsList.length > 0 && !bookingForm.therapistId) {
+        const firstApproved = docsList.find((d) => d.approved && d.isActive) || docsList[0];
+        if (firstApproved) {
+          setBookingForm((prev) => ({ ...prev, therapistId: firstApproved._id }));
+        }
       }
-    } catch (e) {
-      console.log('Using local roster data');
+      if (teamRes && Array.isArray(teamRes.data)) {
+        setTeam(teamRes.data);
+      }
+      if (usersRes && Array.isArray(usersRes.data)) {
+        setAllUsers(usersRes.data);
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load clinic dashboard data.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchRoster();
-  }, []);
+    fetchAll();
+  }, [isAdmin]);
 
-  const handleStatusChange = async (id, newStatus) => {
+  const handleStatusChange = async (id, status) => {
+    setError('');
+    setFeedback('');
     try {
-      await api.patch(`/appointments/${id}/status`, { status: newStatus });
-    } catch (e) {
-      // Local update
+      const res = await api.patch(`/appointments/${id}/status`, { status });
+      setAppointments((prev) => prev.map((a) => (a._id === id ? { ...a, ...res.data } : a)));
+      const statsRes = await api.get('/appointments/stats');
+      if (statsRes.data) setStats(statsRes.data);
+      setFeedback(`Appointment status updated to ${status}.`);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update status.');
     }
-    setRoster((prev) =>
-      prev.map((item) => (item._id === id ? { ...item, status: newStatus } : item))
-    );
   };
 
-  const handleAddPatientSubmit = async (e) => {
+  const handleCreateBooking = async (e) => {
     e.preventDefault();
-    if (!newPatient.fullName) return;
-
-    const newRecord = {
-      _id: 'apt_' + Date.now(),
-      patientName: newPatient.fullName,
-      patientId: `L-${Date.now()}`,
-      patientAge: newPatient.age || 'N/A',
-      patientEmail: `${newPatient.fullName.toLowerCase().replace(/\s+/g, '.')}@example.com`,
-      patientPhone: '(555) 012-3456',
-      time: newPatient.scheduledTime,
-      date: new Date().toISOString().split('T')[0],
-      type: newPatient.sessionType,
-      status: 'Upcoming',
-      therapistName: newPatient.doctor,
-      therapistRole: 'Provider',
-      visitHistory: 'New Patient',
-      clinicalDetails: newPatient.clinicalDetails || 'Intake assessment',
-    };
-
+    setSubmittingBooking(true);
+    setError('');
+    setFeedback('');
     try {
-      await api.post('/appointments', newRecord);
+      const res = await api.post('/appointments', bookingForm);
+      if (res.data?.appointment) {
+        setAppointments((prev) => [res.data.appointment, ...prev]);
+      }
+      setShowBookingModal(false);
+      setBookingForm((prev) => ({
+        ...prev,
+        patientName: '',
+        patientEmail: '',
+        patientPhone: '',
+        issue: '',
+      }));
+      const statsRes = await api.get('/appointments/stats');
+      if (statsRes.data) setStats(statsRes.data);
+      setFeedback(res.data?.message || 'Appointment booked successfully.');
     } catch (err) {
-      console.log('Saved to state');
+      setError(err.response?.data?.message || 'Failed to book appointment.');
+    } finally {
+      setSubmittingBooking(false);
     }
+  };
 
-    setRoster([newRecord, ...roster]);
-    setStats((prev) => ({ ...prev, patientsToday: prev.patientsToday + 1 }));
-    setShowAddPatientModal(false);
-    setNewPatient({
-      fullName: '',
-      age: '29',
-      scheduledTime: '03:00 PM',
-      doctor: 'Dr. Emily Chen',
-      doctorRole: 'Psychologist, Therapist...',
-      sessionType: 'In-Person',
-      clinicalDetails: '',
+  const openReschedule = (apt) => {
+    setRescheduleTarget(apt);
+    setRescheduleForm({
+      therapistId: apt.therapistId || approvedDoctors[0]?._id || '',
+      date: apt.date,
+      time: apt.time,
+      type: apt.type || 'In-Person',
     });
   };
 
+  const handleRescheduleSubmit = async (e) => {
+    e.preventDefault();
+    if (!rescheduleTarget) return;
+    setSubmittingReschedule(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await api.patch(`/appointments/${rescheduleTarget._id}`, rescheduleForm);
+      if (res.data?.appointment) {
+        setAppointments((prev) =>
+          prev.map((a) => (a._id === rescheduleTarget._id ? res.data.appointment : a))
+        );
+      }
+      setRescheduleTarget(null);
+      setFeedback(res.data?.message || 'Appointment rescheduled.');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to reschedule appointment.');
+    } finally {
+      setSubmittingReschedule(false);
+    }
+  };
+
+  const handleCreateMemberSubmit = async (e) => {
+    e.preventDefault();
+    setCreatingMember(true);
+    setError('');
+    setFeedback('');
+    try {
+      const res = await api.post('/team/add', teamForm);
+      setFeedback(res.data?.message || 'Team member created successfully.');
+      setTeamForm({
+        name: '',
+        email: '',
+        role: 'doctor',
+        temporaryPassword: '',
+        specialization: '',
+        qualification: '',
+        experience: 3,
+        roleTitle: 'Clinical Therapist',
+      });
+      await fetchAll();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to add team member.');
+    } finally {
+      setCreatingMember(false);
+    }
+  };
+
+  const handleToggleActive = async (member) => {
+    setError('');
+    setFeedback('');
+    try {
+      const res = await api.patch(`/team/${member.id}/status`, { isActive: !member.isActive });
+      setFeedback(res.data?.message || 'Account status updated.');
+      await fetchAll();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update account status.');
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResettingPassword(true);
+    setError('');
+    setFeedback('');
+    try {
+      const targetId = resetTarget._id || resetTarget.id;
+      const res = await api.patch(`/team/${targetId}/reset-password`, {
+        temporaryPassword: resetTempPassword,
+      });
+      setFeedback(res.data?.message || 'Temporary password updated.');
+      setResetTarget(null);
+      setResetTempPassword('');
+      await fetchAll();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to set temporary password.');
+    } finally {
+      setResettingPassword(false);
+    }
+  };
+
+  const handleToggleApproval = async (therapistId, currentApproved) => {
+    setError('');
+    setFeedback('');
+    try {
+      const res = await api.patch(`/team/doctors/${therapistId}/approval`, {
+        approved: !currentApproved,
+      });
+      setFeedback(res.data?.message || 'Doctor approval status updated.');
+      await fetchAll();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update approval status.');
+    }
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      {/* Top Header matching Fig 14.8 */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-mindDark-border pb-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-mindDark-border pb-6">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-extrabold text-white tracking-tight">
-              Clinic Dashboard
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-3xl font-extrabold text-stone-900 dark:text-white tracking-tight">
+              {isAdmin ? 'Admin & Clinic Dashboard' : 'Clinic Staff Dashboard'}
             </h1>
-            <button
-              onClick={fetchRoster}
-              className="p-1.5 rounded-lg bg-mindDark-850 hover:bg-mindDark-800 text-slate-400 hover:text-white border border-mindDark-border transition-colors"
-              title="Refresh roster"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-mindCyan' : ''}`} />
-            </button>
+            <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-[#faecea] dark:bg-pink-500/20 text-[#8f2940] dark:text-rose-200 border border-[#e3c2bd] dark:border-pink-500/30">
+              {user?.role}
+            </span>
           </div>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Overview of today's scheduled patients and detailed clinical cases.
+          <p className="text-sm text-stone-600 dark:text-slate-400 mt-1">
+            Signed in as {user?.email}. Manage clinic schedules, bookings, and approved practitioners.
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            logout();
-            navigate('/login');
-          }}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-mindDark-900 hover:bg-rose-950/40 text-slate-300 hover:text-rose-300 border border-mindDark-border hover:border-rose-900 text-xs font-semibold transition-colors"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out</span>
-        </button>
-      </div>
-
-      {/* 4 Stat Cards matching Fig 14.8 */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        {/* Stat 1: Patients Today */}
-        <div className="bg-mindDark-900 border border-pink-500/20 rounded-2xl p-5 flex items-center gap-4 card-hover-lift shadow-lg shadow-pink-500/5">
-          <div className="w-12 h-12 rounded-xl bg-pink-500/15 border border-pink-500/30 text-pink-400 flex items-center justify-center shrink-0">
-            <Users className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 block font-medium">Patients Today</span>
-            <span className="text-2xl sm:text-3xl font-bold text-white">{stats.patientsToday}</span>
-          </div>
-        </div>
-
-        {/* Stat 2: In Session */}
-        <div className="bg-mindDark-900 border border-pink-500/20 rounded-2xl p-5 flex items-center gap-4 card-hover-lift shadow-lg shadow-pink-500/5">
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
-            <Activity className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 block font-medium">In Session</span>
-            <span className="text-2xl sm:text-3xl font-bold text-white">{stats.inSession}</span>
-          </div>
-        </div>
-
-        {/* Stat 3: Waiting Room */}
-        <div className="bg-mindDark-900 border border-pink-500/20 rounded-2xl p-5 flex items-center gap-4 card-hover-lift shadow-lg shadow-pink-500/5">
-          <div className="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
-            <Clock className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 block font-medium">Waiting Room</span>
-            <span className="text-2xl sm:text-3xl font-bold text-white">{stats.waitingRoom}</span>
-          </div>
-        </div>
-
-        {/* Stat 4: Providers Active */}
-        <div className="bg-mindDark-900 border border-pink-500/20 rounded-2xl p-5 flex items-center gap-4 card-hover-lift shadow-lg shadow-pink-500/5">
-          <div className="w-12 h-12 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
-            <CalendarDays className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-xs text-slate-400 block font-medium">Providers Active</span>
-            <span className="text-2xl sm:text-3xl font-bold text-white">{stats.providersActive}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Patient Roster Card matching Fig 14.8 */}
-      <div className="bg-mindDark-900 border border-pink-500/20 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
-        {/* Title + Add Patient Button */}
-        <div className="flex items-center justify-between flex-wrap gap-4 border-b border-pink-500/20 pb-5">
-          <div className="flex items-center gap-2.5">
-            <FileText className="w-5 h-5 text-pink-400" />
-            <h2 className="text-lg font-bold text-white">
-              Detailed Patient Roster (Today)
-            </h2>
-          </div>
-
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
-            onClick={() => setShowAddPatientModal(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 via-rose-500 to-pink-600 hover:from-pink-600 hover:to-rose-600 text-white text-xs font-semibold shadow-md shadow-pink-500/30 hover:scale-105 active:scale-95 transition-all"
+            type="button"
+            onClick={() => setShowBookingModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-wider shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Patient</span>
+            <span>Create Booking</span>
           </button>
-        </div>
-
-        {/* Roster Items */}
-        <div className="space-y-3.5">
-          {roster.map((p) => (
-            <div
-              key={p._id}
-              className="bg-mindDark-950/80 border border-mindDark-border rounded-2xl p-4 sm:p-5 hover:border-slate-700 transition-colors"
-            >
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                {/* Col 1: Patient Identity & Time */}
-                <div className="md:col-span-4 flex items-start gap-3.5">
-                  <div className="w-10 h-10 rounded-full bg-mindDark-800 border border-mindDark-border flex items-center justify-center text-slate-400 shrink-0">
-                    <User className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-white capitalize">
-                      {p.patientName}
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      ID: {p.patientId || 'L-1775824221026'} • Age: {p.patientAge || 'N/A'}
-                    </p>
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <span className="text-[11px] text-mindCyan font-medium flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {p.time} ({p.type || 'In-Person'})
-                      </span>
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                          p.status === 'In Session'
-                            ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800'
-                            : p.status === 'Completed'
-                            ? 'bg-blue-950/80 text-blue-400 border border-blue-800'
-                            : 'bg-slate-800 text-slate-300 border border-slate-700'
-                        }`}
-                      >
-                        {p.status}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Col 2: Meeting with */}
-                <div className="md:col-span-4 space-y-1 pl-0 md:pl-2">
-                  <span className="text-[10px] uppercase font-semibold text-slate-500 tracking-wider">
-                    Meeting With
-                  </span>
-                  <p className="text-xs font-bold text-mindCyan">{p.therapistName}</p>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                    <span>{p.therapistRole || 'Provider'}</span>
-                    <span className="text-slate-600">•</span>
-                    <span className="text-slate-400 font-medium">{p.visitHistory || 'New Patient'}</span>
-                  </div>
-                </div>
-
-                {/* Col 3: Clinical details & Status controls */}
-                <div className="md:col-span-4 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-[10px] uppercase font-semibold text-rose-400 tracking-wider">
-                    <Activity className="w-3 h-3" />
-                    <span>Clinical Condition Details</span>
-                  </div>
-                  <p className="text-xs text-slate-300 line-clamp-2">
-                    {p.clinicalDetails || 'Pending initial doctor evaluation'}
-                  </p>
-
-                  {/* Quick status toggles */}
-                  <div className="flex items-center gap-1.5 pt-1">
-                    <button
-                      onClick={() => handleStatusChange(p._id, 'In Session')}
-                      className="px-2 py-0.5 rounded text-[10px] bg-emerald-950/60 hover:bg-emerald-900 text-emerald-400 border border-emerald-900"
-                    >
-                      Start Session
-                    </button>
-                    <button
-                      onClick={() => handleStatusChange(p._id, 'Completed')}
-                      className="px-2 py-0.5 rounded text-[10px] bg-blue-950/60 hover:bg-blue-900 text-blue-400 border border-blue-900"
-                    >
-                      Mark Done
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* View Entire Schedule Link matching Fig 14.8 bottom */}
-        <div className="pt-4 text-center border-t border-mindDark-border/60">
           <button
-            onClick={() => setShowScheduleModal(true)}
-            className="text-xs font-semibold text-mindCyan hover:text-mindCyan-light transition-colors"
+            type="button"
+            onClick={fetchAll}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-mindDark-900 border border-[#e5c9c5] dark:border-mindDark-border text-sm font-semibold text-stone-700 dark:text-slate-200 cursor-pointer"
           >
-            View Entire Schedule &gt;
+            <RefreshCw className="w-4 h-4" />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={logout}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-sm font-semibold cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
           </button>
         </div>
       </div>
 
-      {/* Modal 1: Register New Patient / Add Patient to Roster (Fig 14.12) */}
-      {showAddPatientModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-mindDark-900 border border-mindDark-border rounded-3xl w-full max-w-lg p-6 sm:p-8 space-y-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-mindDark-border/60 pb-4">
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                <Plus className="w-5 h-5 text-mindCyan" />
-                <span>Register New Patient</span>
-              </h3>
-              <button
-                onClick={() => setShowAddPatientModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
+      {error && (
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-sm">
+          {error}
+        </div>
+      )}
+
+      {feedback && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200 text-sm flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback}</span>
+        </div>
+      )}
+
+      {/* Counts */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#8f2940] dark:text-rose-300">Active Bookings</p>
+          <p className="text-3xl font-bold text-stone-900 dark:text-white mt-1">{stats.patientsToday || 0}</p>
+        </div>
+        <div className="p-5 rounded-2xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Approved Doctors</p>
+          <p className="text-3xl font-bold text-stone-900 dark:text-white mt-1">{stats.providersActive || 0}</p>
+        </div>
+        {isAdmin ? (
+          <>
+            <div className="p-5 rounded-2xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">Verified Patients</p>
+              <p className="text-3xl font-bold text-stone-900 dark:text-white mt-1">{stats.totalPatients || 0}</p>
+            </div>
+            <div className="p-5 rounded-2xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">Team Members</p>
+              <p className="text-3xl font-bold text-stone-900 dark:text-white mt-1">{stats.totalTeam || 0}</p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="p-5 rounded-2xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">Confirmed</p>
+              <p className="text-3xl font-bold text-stone-900 dark:text-white mt-1">{stats.confirmed || 0}</p>
+            </div>
+            <div className="p-5 rounded-2xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm">
+              <p className="text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">Completed</p>
+              <p className="text-3xl font-bold text-stone-900 dark:text-white mt-1">{stats.completed || 0}</p>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-[#ead6d2] dark:border-mindDark-border pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('appointments')}
+          className={`px-5 py-2.5 rounded-full text-sm font-semibold cursor-pointer ${
+            activeTab === 'appointments'
+              ? 'bg-dustyRose text-white'
+              : 'bg-white dark:bg-mindDark-900 text-stone-700 dark:text-slate-300 border border-[#e5c9c5] dark:border-mindDark-border'
+          }`}
+        >
+          All Appointments ({appointments.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('doctors')}
+          className={`px-5 py-2.5 rounded-full text-sm font-semibold cursor-pointer ${
+            activeTab === 'doctors'
+              ? 'bg-dustyRose text-white'
+              : 'bg-white dark:bg-mindDark-900 text-stone-700 dark:text-slate-300 border border-[#e5c9c5] dark:border-mindDark-border'
+          }`}
+        >
+          Doctor Directory ({doctors.length})
+        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('team')}
+            className={`px-5 py-2.5 rounded-full text-sm font-semibold cursor-pointer ${
+              activeTab === 'team'
+                ? 'bg-dustyRose text-white'
+                : 'bg-white dark:bg-mindDark-900 text-stone-700 dark:text-slate-300 border border-[#e5c9c5] dark:border-mindDark-border'
+            }`}
+          >
+            Manage Team ({team.length})
+          </button>
+        )}
+      </div>
+
+      {/* Tab 1: Appointments */}
+      {activeTab === 'appointments' && (
+        <div className="bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl overflow-hidden shadow-sm">
+          {loading ? (
+            <div className="p-8 text-center text-sm text-stone-500">Loading appointments...</div>
+          ) : appointments.length === 0 ? (
+            <div className="p-8 text-center text-sm text-stone-500">No appointments booked yet.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-[#faecea] dark:bg-mindDark-950 text-[#8f2940] dark:text-rose-200 text-xs uppercase">
+                  <tr>
+                    <th className="px-5 py-3.5">Patient</th>
+                    <th className="px-5 py-3.5">Doctor</th>
+                    <th className="px-5 py-3.5">Schedule</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f3e4e1] dark:divide-mindDark-border">
+                  {appointments.map((apt) => (
+                    <tr key={apt._id} className="hover:bg-[#fdf9f7] dark:hover:bg-mindDark-950/60">
+                      <td className="px-5 py-4">
+                        <p className="font-semibold text-stone-900 dark:text-white">{apt.patientName}</p>
+                        <p className="text-xs text-stone-500 dark:text-slate-400">
+                          {apt.patientEmail} • {apt.patientPhone}
+                        </p>
+                      </td>
+                      <td className="px-5 py-4">
+                        <p className="font-medium text-stone-900 dark:text-white">{apt.therapistName}</p>
+                        <p className="text-xs text-stone-500 dark:text-slate-400">{apt.type}</p>
+                      </td>
+                      <td className="px-5 py-4">
+                        <p className="text-stone-900 dark:text-white font-medium">{apt.date}</p>
+                        <p className="text-xs text-stone-500 dark:text-slate-400">{apt.time}</p>
+                      </td>
+                      <td className="px-5 py-4">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-[#faecea] dark:bg-pink-500/20 text-[#8f2940] dark:text-rose-200">
+                          {apt.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openReschedule(apt)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-mindDark-950 text-stone-700 dark:text-slate-200 text-xs font-semibold cursor-pointer hover:bg-stone-200"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Reschedule</span>
+                          </button>
+                          {apt.status !== 'Confirmed' && apt.status !== 'Cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(apt._id, 'Confirmed')}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                          )}
+                          {apt.status !== 'Completed' && apt.status !== 'Cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(apt._id, 'Completed')}
+                              className="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Complete
+                            </button>
+                          )}
+                          {apt.status !== 'Cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(apt._id, 'Cancelled')}
+                              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: Doctors List */}
+      {activeTab === 'doctors' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {doctors.length === 0 ? (
+            <div className="col-span-full p-8 text-center rounded-2xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border text-sm text-stone-500">
+              No doctors added yet.
+            </div>
+          ) : (
+            doctors.map((doc) => (
+              <div
+                key={doc._id}
+                className="p-6 rounded-2xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm space-y-2"
               >
-                <X className="w-5 h-5" />
-              </button>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="font-bold text-lg text-stone-900 dark:text-white">{doc.name}</h2>
+                    <p className="text-xs font-semibold text-[#8f2940] dark:text-rose-300">
+                      {doc.qualification}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                      doc.approved
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                    }`}
+                  >
+                    {doc.approved ? 'Approved' : 'Pending Approval'}
+                  </span>
+                </div>
+                <p className="text-sm text-stone-700 dark:text-slate-300">{doc.specialization}</p>
+                <p className="text-xs text-stone-500 dark:text-slate-400">
+                  {doc.experience} yrs exp • {doc.email}
+                </p>
+                <p className="text-xs text-stone-500 dark:text-slate-400">
+                  Days: {(doc.availableDays || []).join(', ')}
+                </p>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Tab 3: Manage Team (Admin ONLY) */}
+      {isAdmin && activeTab === 'team' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Add Doctor or Staff Form */}
+          <form
+            onSubmit={handleCreateMemberSubmit}
+            className="lg:col-span-5 p-6 rounded-3xl bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border shadow-sm space-y-4 h-fit"
+          >
+            <div className="flex items-center gap-2">
+              <UserPlus className="w-5 h-5 text-[#8f2940] dark:text-rose-300" />
+              <h2 className="text-xl font-bold text-stone-900 dark:text-white">
+                Add Doctor or Clinic Staff
+              </h2>
+            </div>
+            <p className="text-xs text-stone-600 dark:text-slate-400">
+              Create a doctor or staff account with a temporary password. They will change it on first login.
+            </p>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                Full Name
+              </label>
+              <input
+                type="text"
+                required
+                value={teamForm.name}
+                onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
+                placeholder="Dr. Ananya Rao"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              />
             </div>
 
-            <form onSubmit={handleAddPatientSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                Email Address
+              </label>
+              <input
+                type="email"
+                required
+                value={teamForm.email}
+                onChange={(e) => setTeamForm({ ...teamForm, email: e.target.value })}
+                placeholder="doctor@clinic.com"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                  Role
+                </label>
+                <select
+                  value={teamForm.role}
+                  onChange={(e) => setTeamForm({ ...teamForm, role: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+                >
+                  <option value="doctor">Doctor / Therapist</option>
+                  <option value="staff">Clinic Staff</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                  Temporary Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={teamForm.temporaryPassword}
+                  onChange={(e) => setTeamForm({ ...teamForm, temporaryPassword: e.target.value })}
+                  placeholder="Min 8 chars"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            {teamForm.role === 'doctor' && (
+              <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Full Name
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                    Specialty
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="Jane Doe"
-                    value={newPatient.fullName}
-                    onChange={(e) => setNewPatient({ ...newPatient, fullName: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-mindDark-950 border border-mindDark-border rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-mindCyan"
+                    value={teamForm.specialization}
+                    onChange={(e) => setTeamForm({ ...teamForm, specialization: e.target.value })}
+                    placeholder="Anxiety & Stress Therapy"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Age
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 29"
-                    value={newPatient.age}
-                    onChange={(e) => setNewPatient({ ...newPatient, age: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-mindDark-950 border border-mindDark-border rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-mindCyan"
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                      Qualification
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={teamForm.qualification}
+                      onChange={(e) => setTeamForm({ ...teamForm, qualification: e.target.value })}
+                      placeholder="M.Phil Clinical Psy"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">
+                      Years Exp
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={teamForm.experience}
+                      onChange={(e) => setTeamForm({ ...teamForm, experience: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+                    />
+                  </div>
                 </div>
+              </>
+            )}
+
+            <button
+              type="submit"
+              disabled={creatingMember}
+              className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white font-semibold text-sm cursor-pointer disabled:opacity-60"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>{creatingMember ? 'Creating Account...' : 'Add Team Member'}</span>
+            </button>
+          </form>
+
+          {/* Team & Password Reset Column */}
+          <div className="lg:col-span-7 space-y-6">
+            <div className="bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl overflow-hidden shadow-sm">
+              <div className="px-6 py-4 border-b border-[#f0dbd7] dark:border-mindDark-border flex items-center justify-between">
+                <h2 className="text-lg font-bold text-stone-900 dark:text-white flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-[#8f2940] dark:text-rose-300" />
+                  <span>Clinic Team &amp; Doctor Approvals</span>
+                </h2>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Scheduled Time
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 03:00 PM"
-                    value={newPatient.scheduledTime}
-                    onChange={(e) => setNewPatient({ ...newPatient, scheduledTime: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-mindDark-950 border border-mindDark-border rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-mindCyan"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Meeting With (Doctor)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Dr. Emily Chen"
-                    value={newPatient.doctor}
-                    onChange={(e) => setNewPatient({ ...newPatient, doctor: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-mindDark-950 border border-mindDark-border rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-mindCyan"
-                  />
-                </div>
-              </div>
+              <div className="divide-y divide-[#f3e4e1] dark:divide-mindDark-border">
+                {team.map((member) => (
+                  <div key={member.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-stone-900 dark:text-white">{member.name}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase bg-[#faecea] dark:bg-pink-500/20 text-[#8f2940] dark:text-rose-200">
+                          {member.role}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            member.isActive
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                          }`}
+                        >
+                          {member.isActive ? 'Active' : 'Deactivated'}
+                        </span>
+                        {member.mustChangePassword && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            Temp Password Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-stone-500 dark:text-slate-400">{member.email}</p>
+                      {member.therapistProfile && (
+                        <p className="text-xs text-stone-600 dark:text-slate-300">
+                          {member.therapistProfile.qualification} • {member.therapistProfile.specialization} ({member.therapistProfile.experience} yrs) •{' '}
+                          <strong className={member.therapistProfile.approved ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600 dark:text-amber-300'}>
+                            {member.therapistProfile.approved ? 'Approved Publicly' : 'Not Yet Approved'}
+                          </strong>
+                        </p>
+                      )}
+                    </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Doctor's Role
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Psychologist, Therapist..."
-                    value={newPatient.doctorRole}
-                    onChange={(e) => setNewPatient({ ...newPatient, doctorRole: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-mindDark-950 border border-mindDark-border rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-mindCyan"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Session Type
-                  </label>
-                  <select
-                    value={newPatient.sessionType}
-                    onChange={(e) => setNewPatient({ ...newPatient, sessionType: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-mindDark-950 border border-mindDark-border rounded-xl text-xs sm:text-sm text-white focus:outline-none focus:border-mindCyan"
-                  >
-                    <option value="In-Person">In-Person</option>
-                    <option value="Online">Online</option>
-                  </select>
-                </div>
-              </div>
+                    {member.role !== 'admin' && (
+                      <div className="flex flex-wrap gap-2">
+                        {member.therapistProfile && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleToggleApproval(
+                                member.therapistProfile.id,
+                                member.therapistProfile.approved
+                              )
+                            }
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer ${
+                              member.therapistProfile.approved
+                                ? 'bg-amber-600 hover:bg-amber-700'
+                                : 'bg-emerald-600 hover:bg-emerald-700'
+                            }`}
+                          >
+                            {member.therapistProfile.approved ? 'Unapprove' : 'Approve Doctor'}
+                          </button>
+                        )}
 
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Detailed Clinical Condition / Disease Profile
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Describe the psychological condition, major symptoms, and treatment plan details..."
-                  value={newPatient.clinicalDetails}
-                  onChange={(e) => setNewPatient({ ...newPatient, clinicalDetails: e.target.value })}
-                  className="w-full p-3 bg-mindDark-950 border border-mindDark-border rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-mindCyan resize-none"
-                />
-              </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTarget(member);
+                            setResetTempPassword('');
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Reset Password</span>
+                        </button>
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-mindDark-border/60">
-                <button
-                  type="button"
-                  onClick={() => setShowAddPatientModal(false)}
-                  className="px-5 py-2 rounded-xl bg-mindDark-850 hover:bg-mindDark-800 text-slate-300 text-xs font-semibold border border-mindDark-border"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-mindCyan hover:bg-mindCyan-hover text-white text-xs font-bold shadow-md shadow-mindCyan/25"
-                >
-                  Add Patient to Roster
-                </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(member)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                            member.isActive
+                              ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                              : 'bg-stone-700 hover:bg-stone-800 text-white'
+                          }`}
+                        >
+                          {member.isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
-            </form>
+            </div>
+
+            {/* Patient Password Reset Directory */}
+            <div className="bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl overflow-hidden shadow-sm">
+              <div className="px-6 py-4 border-b border-[#f0dbd7] dark:border-mindDark-border">
+                <h2 className="text-lg font-bold text-stone-900 dark:text-white flex items-center gap-2">
+                  <KeyRound className="w-5 h-5 text-[#8f2940] dark:text-rose-300" />
+                  <span>Patient Accounts — Temporary Password Reset</span>
+                </h2>
+              </div>
+              <div className="divide-y divide-[#f3e4e1] dark:divide-mindDark-border max-h-72 overflow-y-auto">
+                {allUsers.filter((u) => u.role === 'patient').length === 0 ? (
+                  <p className="p-5 text-xs text-stone-500">No patient accounts registered yet.</p>
+                ) : (
+                  allUsers
+                    .filter((u) => u.role === 'patient')
+                    .map((patientUser) => (
+                      <div key={patientUser._id} className="px-5 py-3.5 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-stone-900 dark:text-white">
+                            {patientUser.name}
+                          </p>
+                          <p className="text-xs text-stone-500 dark:text-slate-400">
+                            {patientUser.email}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetTarget(patientUser);
+                            setResetTempPassword('');
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Set Temp Password</span>
+                        </button>
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Modal 2: Clinic Master Schedule (Weekly) matching Fig 14.13 */}
-      {showScheduleModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-mindDark-900 border border-mindDark-border rounded-3xl w-full max-w-5xl p-6 sm:p-8 space-y-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-mindDark-border/60 pb-4">
-              <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                <CalendarDays className="w-5 h-5 text-mindCyan" />
-                <span>Clinic Master Schedule (Weekly)</span>
-              </h3>
+      {/* Create Booking Modal */}
+      {showBookingModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateBooking}
+            className="w-full max-w-lg bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl p-6 sm:p-8 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold text-stone-900 dark:text-white">
+                Create Booking for Patient
+              </h2>
               <button
-                onClick={() => setShowScheduleModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
+                type="button"
+                onClick={() => setShowBookingModal(false)}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* 5 Day Columns matching Fig 14.13 */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              {/* Monday */}
-              <div className="bg-mindDark-950/70 border border-mindDark-border/80 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Monday</h4>
-                  <span className="w-5 h-5 rounded-full bg-slate-800 text-[10px] text-slate-300 flex items-center justify-center font-bold">
-                    2
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">09:00 AM</span>
-                    <strong className="text-white block">Sarah K.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Chen</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">11:00 AM</span>
-                    <strong className="text-white block">Michael R.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Johnson</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Tuesday */}
-              <div className="bg-mindDark-950/70 border border-mindDark-border/80 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Tuesday</h4>
-                  <span className="w-5 h-5 rounded-full bg-slate-800 text-[10px] text-slate-300 flex items-center justify-center font-bold">
-                    3
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">10:30 AM</span>
-                    <strong className="text-white block">Emily W.</strong>
-                    <span className="text-slate-400 text-[11px] block">S. Williams</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">02:00 PM</span>
-                    <strong className="text-white block">David L.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Chen</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">04:15 PM</span>
-                    <strong className="text-white block">Alex S.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Johnson</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Wednesday */}
-              <div className="bg-mindDark-950/70 border border-mindDark-border/80 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Wednesday</h4>
-                  <span className="w-5 h-5 rounded-full bg-slate-800 text-[10px] text-slate-300 flex items-center justify-center font-bold">
-                    2
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">08:00 AM</span>
-                    <strong className="text-white block">Chris P.</strong>
-                    <span className="text-slate-400 text-[11px] block">S. Williams</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">01:00 PM</span>
-                    <strong className="text-white block">Emma B.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Johnson</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Thursday */}
-              <div className="bg-mindDark-950/70 border border-mindDark-border/80 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Thursday</h4>
-                  <span className="w-5 h-5 rounded-full bg-slate-800 text-[10px] text-slate-300 flex items-center justify-center font-bold">
-                    3
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">09:30 AM</span>
-                    <strong className="text-white block">Tom H.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Chen</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">03:00 PM</span>
-                    <strong className="text-white block">Lisa M.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Chen</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">05:00 PM</span>
-                    <strong className="text-white block">Sam E.</strong>
-                    <span className="text-slate-400 text-[11px] block">S. Williams</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Friday */}
-              <div className="bg-mindDark-950/70 border border-mindDark-border/80 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Friday</h4>
-                  <span className="w-5 h-5 rounded-full bg-slate-800 text-[10px] text-slate-300 flex items-center justify-center font-bold">
-                    2
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">10:00 AM</span>
-                    <strong className="text-white block">Nina V.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Johnson</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-mindDark-850/70 border border-mindDark-border text-xs space-y-1">
-                    <span className="text-mindCyan font-semibold block">12:30 PM</span>
-                    <strong className="text-white block">Robert C.</strong>
-                    <span className="text-slate-400 text-[11px] block">Dr. Chen</span>
-                  </div>
-                </div>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                required
+                placeholder="Patient Full Name"
+                value={bookingForm.patientName}
+                onChange={(e) => setBookingForm({ ...bookingForm, patientName: e.target.value })}
+                className="px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              />
+              <input
+                type="email"
+                required
+                placeholder="Patient Email"
+                value={bookingForm.patientEmail}
+                onChange={(e) => setBookingForm({ ...bookingForm, patientEmail: e.target.value })}
+                className="px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              />
             </div>
-          </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="tel"
+                required
+                placeholder="Patient Phone"
+                value={bookingForm.patientPhone}
+                onChange={(e) => setBookingForm({ ...bookingForm, patientPhone: e.target.value })}
+                className="px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              />
+              <select
+                required
+                value={bookingForm.therapistId}
+                onChange={(e) => setBookingForm({ ...bookingForm, therapistId: e.target.value })}
+                className="px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              >
+                <option value="">Select Approved Doctor</option>
+                {approvedDoctors.map((d) => (
+                  <option key={d._id} value={d._id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="date"
+                required
+                value={bookingForm.date}
+                onChange={(e) => setBookingForm({ ...bookingForm, date: e.target.value })}
+                className="px-3 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              />
+              <select
+                value={bookingForm.time}
+                onChange={(e) => setBookingForm({ ...bookingForm, time: e.target.value })}
+                className="px-3 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              >
+                {AVAILABLE_SLOTS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={bookingForm.type}
+                onChange={(e) => setBookingForm({ ...bookingForm, type: e.target.value })}
+                className="px-3 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              >
+                <option value="In-Person">In-Person</option>
+                <option value="Online">Online</option>
+              </select>
+            </div>
+
+            <textarea
+              rows={2}
+              placeholder="Reason / Clinical Notes (Optional)"
+              value={bookingForm.issue}
+              onChange={(e) => setBookingForm({ ...bookingForm, issue: e.target.value })}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+            />
+
+            <button
+              type="submit"
+              disabled={submittingBooking || approvedDoctors.length === 0}
+              className="w-full py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+            >
+              {submittingBooking ? 'Creating Booking...' : 'Confirm Booking'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Admin Set Temporary Password Modal */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleResetPasswordSubmit}
+            className="w-full max-w-md bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-stone-900 dark:text-white">
+                Set Temporary Password
+              </h2>
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                aria-label="Close modal"
+                className="p-1.5 text-stone-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-stone-600 dark:text-slate-400">
+              Setting a temporary password for <strong>{resetTarget.name}</strong> ({resetTarget.email}). They will be required to choose a new password on next sign-in.
+            </p>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={resetTempPassword}
+              onChange={(e) => setResetTempPassword(e.target.value)}
+              placeholder="Enter new temporary password (min 8 chars)"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+            />
+            <button
+              type="submit"
+              disabled={resettingPassword}
+              className="w-full py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+            >
+              {resettingPassword ? 'Updating...' : 'Save Temporary Password'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Reschedule Modal */}
+      {rescheduleTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleRescheduleSubmit}
+            className="w-full max-w-md bg-white dark:bg-mindDark-900 border border-[#ead6d2] dark:border-mindDark-border rounded-3xl p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-stone-900 dark:text-white">
+                Reschedule: {rescheduleTarget.patientName}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setRescheduleTarget(null)}
+                aria-label="Close modal"
+                className="p-1.5 text-stone-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <select
+              required
+              value={rescheduleForm.therapistId}
+              onChange={(e) => setRescheduleForm({ ...rescheduleForm, therapistId: e.target.value })}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+            >
+              {approvedDoctors.map((d) => (
+                <option key={d._id} value={d._id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                type="date"
+                required
+                value={rescheduleForm.date}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, date: e.target.value })}
+                className="px-3 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              />
+              <select
+                value={rescheduleForm.time}
+                onChange={(e) => setRescheduleForm({ ...rescheduleForm, time: e.target.value })}
+                className="px-3 py-2.5 rounded-xl bg-[#fdf9f7] dark:bg-mindDark-950 border border-[#e5c9c5] dark:border-mindDark-border text-sm text-stone-900 dark:text-white"
+              >
+                {AVAILABLE_SLOTS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submittingReschedule}
+              className="w-full py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white font-semibold text-sm cursor-pointer disabled:opacity-50"
+            >
+              {submittingReschedule ? 'Saving...' : 'Save Rescheduled Slot'}
+            </button>
+          </form>
         </div>
       )}
     </div>

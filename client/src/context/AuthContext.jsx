@@ -4,108 +4,119 @@ import api from '../services/api';
 const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('mindease_user') || localStorage.getItem('mindcare_user');
-    return saved ? JSON.parse(saved) : null;
-  });
-  const [token, setToken] = useState(() => localStorage.getItem('mindease_token') || localStorage.getItem('mindcare_token') || null);
+  const [user, setUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    if (token) {
-      localStorage.setItem('mindease_token', token);
-    } else {
-      localStorage.removeItem('mindease_token');
-      localStorage.removeItem('mindcare_token');
+  const refreshSession = async () => {
+    if (typeof window === 'undefined') {
+      setAuthChecking(false);
+      return;
     }
-
-    if (user) {
-      localStorage.setItem('mindease_user', JSON.stringify(user));
-    } else {
-      localStorage.removeItem('mindease_user');
-      localStorage.removeItem('mindcare_user');
-    }
-  }, [token, user]);
-
-  const login = async (email, password) => {
-    setLoading(true);
     try {
-      const response = await api.post('/auth/login', { email, password });
-      const { token: jwtToken, user: userData } = response.data;
-      setToken(jwtToken);
-      setUser(userData);
-      return { success: true, user: userData };
-    } catch (error) {
-      // Fallback for offline/mock demo mode
-      if (email.toLowerCase().includes('admin') || email.toLowerCase().includes('kp123')) {
-        const mockAdmin = {
-          id: 'admin_demo_id',
-          name: 'Clinic Staff Admin',
-          email: email,
-          role: 'admin',
-        };
-        setUser(mockAdmin);
-        setToken('mock_admin_jwt_token');
-        return { success: true, user: mockAdmin };
+      const res = await api.get('/auth/me');
+      if (res.data?.email) {
+        setUser(res.data);
       } else {
-        const mockPatient = {
-          id: 'patient_demo_id',
-          name: email.split('@')[0] || 'John Patient',
-          email: email,
-          role: 'patient',
-        };
-        setUser(mockPatient);
-        setToken('mock_patient_jwt_token');
-        return { success: true, user: mockPatient };
+        setUser(null);
       }
+    } catch {
+      setUser(null);
     } finally {
-      setLoading(false);
+      setAuthChecking(false);
     }
   };
 
-  const register = async (name, email, password, role = 'patient') => {
+  useEffect(() => {
+    refreshSession();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleUnauthorized = () => setUser(null);
+    window.addEventListener('mindease:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('mindease:unauthorized', handleUnauthorized);
+  }, []);
+
+  const login = async (email, password, portal = 'patient') => {
     setLoading(true);
     try {
-      const response = await api.post('/auth/register', { name, email, password, role });
-      const { token: jwtToken, user: userData } = response.data;
-      setToken(jwtToken);
+      const response = await api.post('/auth/login', { email, password, portal });
+      const { user: userData } = response.data;
       setUser(userData);
       return { success: true, user: userData };
     } catch (error) {
-      const mockUser = {
-        id: 'new_registered_' + Date.now(),
-        name,
-        email,
-        role,
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Invalid email or password',
       };
-      setUser(mockUser);
-      setToken('mock_jwt_token_' + Date.now());
-      return { success: true, user: mockUser };
     } finally {
       setLoading(false);
     }
   };
 
-  const logout = () => {
-    setUser(null);
-    setToken(null);
-    localStorage.removeItem('mindease_token');
-    localStorage.removeItem('mindease_user');
-    localStorage.removeItem('mindcare_token');
-    localStorage.removeItem('mindcare_user');
+  const register = async (name, email, password, phone = '') => {
+    setLoading(true);
+    try {
+      const response = await api.post('/auth/register', { name, email, password, phone });
+      const { user: userData } = response.data;
+      setUser(userData);
+      return { success: true, user: userData, message: response.data?.message };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Registration failed. Please check your details and try again.',
+      };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const changePassword = async (newPassword, currentPassword = '') => {
+    setLoading(true);
+    try {
+      const response = await api.post('/auth/change-password', { newPassword, currentPassword });
+      if (response.data?.user) {
+        setUser(response.data.user);
+      }
+      return { success: true, user: response.data?.user, message: response.data?.message };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Unable to update password.',
+      };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // Ignore network errors on sign out
+    } finally {
+      setUser(null);
+    }
   };
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        token,
+        authChecking,
         isAdmin: user?.role === 'admin',
-        isAuthenticated: !!user,
+        isStaff: user?.role === 'staff',
+        isDoctor: user?.role === 'doctor',
+        isPatient: user?.role === 'patient',
+        isClinicTeam: ['admin', 'staff'].includes(user?.role),
+        isAuthenticated: Boolean(user),
         loading,
         login,
         register,
+        changePassword,
         logout,
+        refreshSession,
       }}
     >
       {children}
