@@ -1,93 +1,148 @@
 const express = require('express');
-const router = express.Router();
+const mongoose = require('mongoose');
 const Therapist = require('../models/Therapist');
-const { verifyToken, requireAdmin } = require('../middleware/auth');
+const { requireAuth, requireRole } = require('../middleware/auth');
 
-// GET /api/therapists (with optional ?search= & ?specialization=)
+const router = express.Router();
+
+// GET /api/therapists — Public endpoint returns ONLY approved & active doctors from MongoDB
 router.get('/', async (req, res) => {
   try {
     const { search, specialization } = req.query;
-    let query = {};
+    const query = { approved: true, isActive: true };
 
     if (search) {
       query.$or = [
         { name: { $regex: search, $options: 'i' } },
         { specialization: { $regex: search, $options: 'i' } },
-        { bio: { $regex: search, $options: 'i' } }
+        { qualification: { $regex: search, $options: 'i' } },
+        { bio: { $regex: search, $options: 'i' } },
       ];
     }
 
-    if (specialization && specialization !== 'All') {
-      query.specialization = { $regex: specialization, $options: 'i' };
+    if (specialization && specialization !== 'all' && specialization !== 'All') {
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [
+          { specialization: { $regex: specialization, $options: 'i' } },
+          { roleTitle: { $regex: specialization, $options: 'i' } },
+          { specialties: { $elemMatch: { $regex: specialization, $options: 'i' } } },
+        ],
+      });
     }
 
     const therapists = await Therapist.find(query).sort({ experience: -1 });
-    res.json(therapists);
+    return res.json(therapists);
   } catch (error) {
     console.error('Error fetching therapists:', error);
-    res.status(500).json({ message: 'Failed to fetch therapists', error: error.message });
+    return res.status(500).json({ message: 'Failed to fetch therapists.' });
   }
 });
 
-// GET /api/therapists/:id
-router.get('/:id', async (req, res) => {
+// GET /api/therapists/all — Staff & Admin view all doctors (approved and pending)
+router.get('/all', requireAuth, requireRole('staff', 'admin'), async (req, res) => {
   try {
-    const therapist = await Therapist.findById(req.params.id);
+    const therapists = await Therapist.find().sort({ createdAt: -1 });
+    return res.json(therapists);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load full doctor list.' });
+  }
+});
+
+// GET /api/therapists/me — Doctor retrieves their own profile & availability
+router.get('/me', requireAuth, requireRole('doctor'), async (req, res) => {
+  try {
+    const therapist = await Therapist.findOne({ userId: req.user.id });
     if (!therapist) {
-      return res.status(404).json({ message: 'Therapist not found' });
+      return res.status(404).json({ message: 'Doctor profile not found.' });
     }
-    res.json(therapist);
+    return res.json(therapist);
   } catch (error) {
-    res.status(500).json({ message: 'Error retrieving therapist', error: error.message });
+    return res.status(500).json({ message: 'Failed to retrieve doctor profile.' });
   }
 });
 
-// POST /api/therapists (Admin only)
-router.post('/', verifyToken, requireAdmin, async (req, res) => {
+// PUT /api/therapists/me — Doctor updates their own profile & availability (never approval flag)
+router.put('/me', requireAuth, requireRole('doctor'), async (req, res) => {
   try {
-    const { name, specialization, experience, bio, imageUrl } = req.body;
-    if (!name || !specialization || !experience || !bio || !imageUrl) {
-      return res.status(400).json({ message: 'All therapist fields are required.' });
+    const therapist = await Therapist.findOne({ userId: req.user.id });
+    if (!therapist) {
+      return res.status(404).json({ message: 'Doctor profile not found.' });
     }
 
-    const newTherapist = new Therapist({
-      name,
-      specialization,
-      experience: Number(experience),
-      bio,
-      imageUrl
-    });
+    const allowedFields = [
+      'name',
+      'qualification',
+      'roleTitle',
+      'specialization',
+      'specialties',
+      'experience',
+      'languages',
+      'sessionModes',
+      'fee',
+      'summary',
+      'bio',
+      'imageUrl',
+      'registrationNumber',
+      'availableDays',
+      'availableSlots',
+    ];
 
-    await newTherapist.save();
-    res.status(201).json(newTherapist);
+    for (const key of allowedFields) {
+      if (req.body[key] !== undefined) {
+        therapist[key] = key === 'experience' ? Number(req.body[key]) || 0 : req.body[key];
+      }
+    }
+
+    await therapist.save();
+    return res.json({ message: 'Profile and availability updated successfully.', therapist });
   } catch (error) {
-    res.status(500).json({ message: 'Failed to create therapist', error: error.message });
+    console.error('Update doctor profile error:', error);
+    return res.status(500).json({ message: 'Failed to update doctor profile.' });
+  }
+});
+
+// GET /api/therapists/:idOrSlug — Public profile (approved & active only)
+router.get('/:idOrSlug', async (req, res) => {
+  try {
+    const { idOrSlug } = req.params;
+    const filter = mongoose.Types.ObjectId.isValid(idOrSlug)
+      ? { _id: idOrSlug, approved: true, isActive: true }
+      : { slug: idOrSlug.toLowerCase(), approved: true, isActive: true };
+
+    const therapist = await Therapist.findOne(filter);
+    if (!therapist) {
+      return res.status(404).json({ message: 'Therapist not found.' });
+    }
+    return res.json(therapist);
+  } catch (error) {
+    return res.status(500).json({ message: 'Error retrieving therapist.' });
   }
 });
 
 // PUT /api/therapists/:id (Admin only)
-router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
+router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const updated = await Therapist.findByIdAndUpdate(req.params.id, req.body, { new: true });
     if (!updated) {
-      return res.status(404).json({ message: 'Therapist not found' });
+      return res.status(404).json({ message: 'Therapist not found.' });
     }
-    res.json(updated);
+    return res.json(updated);
   } catch (error) {
-    res.status(500).json({ message: 'Failed to update therapist', error: error.message });
+    return res.status(500).json({ message: 'Failed to update therapist.' });
   }
 });
 
 // DELETE /api/therapists/:id (Admin only)
-router.delete('/:id', verifyToken, requireAdmin, async (req, res) => {
+router.delete('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const deleted = await Therapist.findByIdAndDelete(req.params.id);
     if (!deleted) {
-      return res.status(404).json({ message: 'Therapist not found' });
+      return res.status(404).json({ message: 'Therapist not found.' });
     }
-    res.json({ message: 'Therapist removed successfully' });
+    return res.json({ message: 'Therapist removed successfully.' });
   } catch (error) {
-    res.status(500).json({ message: 'Failed to delete therapist', error: error.message });
+    return res.status(500).json({ message: 'Failed to delete therapist.' });
   }
 });
 
