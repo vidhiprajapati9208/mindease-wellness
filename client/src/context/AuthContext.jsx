@@ -46,12 +46,9 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       return { success: true, user: userData };
     } catch (error) {
-      const data = error.response?.data || {};
       return {
         success: false,
-        message: data.message || 'Unable to sign in. Please check your credentials and try again.',
-        requiresVerification: Boolean(data.requiresVerification),
-        email: data.email || email,
+        message: error.response?.data?.message || 'Invalid email or password',
       };
     } finally {
       setLoading(false);
@@ -62,12 +59,9 @@ export const AuthProvider = ({ children }) => {
     setLoading(true);
     try {
       const response = await api.post('/auth/register', { name, email, password, phone });
-      return {
-        success: true,
-        requiresVerification: true,
-        email: response.data?.email || email,
-        message: response.data?.message || 'Verification code sent to your email.',
-      };
+      const { user: userData } = response.data;
+      setUser(userData);
+      return { success: true, user: userData, message: response.data?.message };
     } catch (error) {
       return {
         success: false,
@@ -78,31 +72,18 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const verifyEmail = async (email, otp) => {
+  const changePassword = async (newPassword, currentPassword = '') => {
     setLoading(true);
     try {
-      const response = await api.post('/auth/verify-email', { email, otp });
-      setUser(response.data.user);
-      return { success: true, user: response.data.user, message: response.data.message };
+      const response = await api.post('/auth/change-password', { newPassword, currentPassword });
+      if (response.data?.user) {
+        setUser(response.data.user);
+      }
+      return { success: true, user: response.data?.user, message: response.data?.message };
     } catch (error) {
       return {
         success: false,
-        message: error.response?.data?.message || 'Invalid or expired verification code.',
-      };
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const resendOtp = async (email) => {
-    setLoading(true);
-    try {
-      const response = await api.post('/auth/resend-otp', { email });
-      return { success: true, message: response.data.message };
-    } catch (error) {
-      return {
-        success: false,
-        message: error.response?.data?.message || 'Failed to resend verification code.',
+        message: error.response?.data?.message || 'Unable to update password.',
       };
     } finally {
       setLoading(false);
@@ -133,8 +114,7 @@ export const AuthProvider = ({ children }) => {
         loading,
         login,
         register,
-        verifyEmail,
-        resendOtp,
+        changePassword,
         logout,
         refreshSession,
       }}

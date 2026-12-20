@@ -13,14 +13,12 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [needsVerifyEmail, setNeedsVerifyEmail] = useState('');
   const { login, loading } = useAuth();
   const navigate = useNavigate();
 
   const handleModeChange = (mode) => {
     setRoleMode(mode);
     setError('');
-    setNeedsVerifyEmail('');
     setEmail('');
     setPassword('');
   };
@@ -28,10 +26,14 @@ const Login = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    setNeedsVerifyEmail('');
 
     const res = await login(email, password, roleMode);
     if (res.success && res.user) {
+      if (res.user.mustChangePassword) {
+        navigate('/change-password', { replace: true });
+        return;
+      }
+
       const fromUrl = fromLocation ? `${fromLocation.pathname}${fromLocation.search || ''}` : null;
       const role = res.user.role;
 
@@ -49,10 +51,7 @@ const Login = () => {
         navigate('/profile', { replace: true });
       }
     } else {
-      if (res.requiresVerification) {
-        setNeedsVerifyEmail(res.email || email);
-      }
-      setError(res.message || 'Invalid credentials.');
+      setError(res.message || 'Invalid email or password');
     }
   };
 
@@ -71,7 +70,7 @@ const Login = () => {
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Clinic Staff / Doctor</span>
+            <span>Clinic Staff / Admin</span>
           </button>
           <button
             type="button"
@@ -98,8 +97,8 @@ const Login = () => {
             </h1>
             <p className="text-xs text-slate-400">
               {roleMode === 'staff'
-                ? 'Restricted access for invited clinicians, clinic staff, and administrators.'
-                : 'Sign in with your verified email to book sessions and view your appointments.'}
+                ? 'Sign in with your clinic email and password.'
+                : 'Sign in with your email and password to book sessions and view your appointments.'}
             </p>
           </div>
 
@@ -111,17 +110,8 @@ const Login = () => {
           )}
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs text-center space-y-2">
-              <p>{error}</p>
-              {needsVerifyEmail && (
-                <Link
-                  to="/verify-email"
-                  state={{ email: needsVerifyEmail, from: fromLocation }}
-                  className="inline-block font-semibold text-pink-300 underline hover:text-white"
-                >
-                  Verify your email with OTP →
-                </Link>
-              )}
+            <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs text-center">
+              {error}
             </div>
           )}
 
@@ -172,13 +162,8 @@ const Login = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs">
-              <Link to="/forgot-password" className="text-pink-400 hover:underline font-medium">
-                Forgot password?
-              </Link>
-              <Link to="/contact" className="text-slate-400 hover:text-white hover:underline">
-                Need help?
-              </Link>
+            <div className="text-center text-[11px] text-slate-400">
+              Forgot password? Contact the clinic admin to reset your password.
             </div>
 
             <button

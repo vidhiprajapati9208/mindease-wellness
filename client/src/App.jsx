@@ -19,10 +19,7 @@ import PrivacyPolicy from './pages/PrivacyPolicy';
 import Contact from './pages/Contact';
 import Login from './pages/Login';
 import Register from './pages/Register';
-import VerifyEmail from './pages/VerifyEmail';
-import AcceptInvite from './pages/AcceptInvite';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
+import ChangePassword from './pages/ChangePassword';
 import BookAppointment from './pages/BookAppointment';
 import Dashboard from './pages/Dashboard';
 import DoctorDashboard from './pages/DoctorDashboard';
@@ -30,7 +27,7 @@ import PatientProfile from './pages/PatientProfile';
 
 const ChatbotWidget = lazy(() => import('./components/ChatbotWidget'));
 
-const ProtectedRoute = ({ children, roles = null }) => {
+const ProtectedRoute = ({ children, roles = null, allowMustChange = false }) => {
   const { user, isAuthenticated, authChecking } = useAuth();
   const location = useLocation();
 
@@ -57,6 +54,10 @@ const ProtectedRoute = ({ children, roles = null }) => {
         }}
       />
     );
+  }
+
+  if (user?.mustChangePassword && !allowMustChange) {
+    return <Navigate to="/change-password" replace />;
   }
 
   if (roles && !roles.includes(user?.role)) {
@@ -131,10 +132,14 @@ function App({ helmetContext }) {
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
-                <Route path="/verify-email" element={<VerifyEmail />} />
-                <Route path="/accept-invite" element={<AcceptInvite />} />
-                <Route path="/forgot-password" element={<ForgotPassword />} />
-                <Route path="/reset-password" element={<ResetPassword />} />
+                <Route
+                  path="/change-password"
+                  element={
+                    <ProtectedRoute allowMustChange>
+                      <ChangePassword />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route
                   path="/book"
                   element={

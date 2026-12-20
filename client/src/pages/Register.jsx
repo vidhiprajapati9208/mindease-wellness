@@ -3,6 +3,8 @@ import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { User, Mail, Lock, Eye, EyeOff, ShieldCheck, Heart, Phone } from 'lucide-react';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const Register = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -19,6 +21,14 @@ const Register = () => {
     e.preventDefault();
     setError('');
 
+    if (!name.trim()) {
+      setError('Full name is required.');
+      return;
+    }
+    if (!EMAIL_REGEX.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      return;
+    }
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       return;
@@ -26,14 +36,16 @@ const Register = () => {
 
     const res = await register(name, email, password, phone);
     if (res.success) {
-      navigate('/verify-email', {
-        replace: true,
-        state: {
-          email: res.email || email,
-          from: fromLocation,
-          message: res.message,
-        },
-      });
+      const fromUrl = fromLocation ? `${fromLocation.pathname}${fromLocation.search || ''}` : null;
+      if (
+        fromUrl &&
+        !fromLocation.pathname.startsWith('/dashboard') &&
+        !fromLocation.pathname.startsWith('/doctor-dashboard')
+      ) {
+        navigate(fromUrl, { replace: true });
+      } else {
+        navigate('/profile', { replace: true });
+      }
     } else {
       setError(res.message || 'Registration failed. Please check your details.');
     }
@@ -51,7 +63,7 @@ const Register = () => {
               Create a Patient Account
             </h1>
             <p className="text-xs text-slate-400">
-              Join MindEase Wellness Sanctuary. We will send a 6-digit verification code to your email.
+              Join MindEase Wellness Sanctuary for confidential mental health support.
             </p>
           </div>
 
@@ -148,7 +160,7 @@ const Register = () => {
               className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-pink-500 via-rose-500 to-pink-600 hover:from-pink-600 hover:to-rose-600 text-white font-semibold text-sm shadow-md shadow-pink-500/35 hover:scale-[1.02] active:scale-98 transition-all cursor-pointer disabled:opacity-60"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>{loading ? 'Sending Verification Code...' : 'Register & Verify Email'}</span>
+              <span>{loading ? 'Creating Account...' : 'Create Account'}</span>
             </button>
           </form>
 
