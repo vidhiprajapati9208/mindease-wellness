@@ -3,7 +3,6 @@ const Appointment = require('../models/Appointment');
 const Therapist = require('../models/Therapist');
 const User = require('../models/User');
 const { requireAuth, requireRole } = require('../middleware/auth');
-const { sendBookingConfirmationEmail } = require('../utils/mailer');
 
 const router = express.Router();
 
@@ -103,7 +102,7 @@ router.get('/stats', requireAuth, requireRole('doctor', 'staff', 'admin'), async
     };
 
     if (req.user.role === 'admin') {
-      result.totalPatients = await User.countDocuments({ role: 'patient', isVerified: true });
+      result.totalPatients = await User.countDocuments({ role: 'patient', isActive: true });
       result.totalTeam = await User.countDocuments({ role: { $in: ['doctor', 'staff'] } });
       result.pendingDoctorApprovals = await Therapist.countDocuments({ approved: false });
     }
@@ -190,25 +189,8 @@ router.post('/', requireAuth, requireRole('patient', 'staff', 'admin'), async (r
       visitHistory: 'New Session',
     });
 
-    try {
-      await sendBookingConfirmationEmail({
-        to: appointment.patientEmail,
-        patientName: appointment.patientName,
-        therapistName: appointment.therapistName,
-        date: appointment.date,
-        time: appointment.time,
-        type: appointment.type,
-        status: appointment.status,
-      });
-    } catch (mailError) {
-      return res.status(502).json({
-        message: `Booking saved, but confirmation email failed to send: ${mailError.message}`,
-        appointment,
-      });
-    }
-
     return res.status(201).json({
-      message: 'Appointment booked and confirmation email sent.',
+      message: 'Appointment booked successfully.',
       appointment,
     });
   } catch (error) {
@@ -318,25 +300,6 @@ router.patch('/:id/status', requireAuth, async (req, res) => {
 
     appointment.status = status;
     await appointment.save();
-
-    if (status === 'Confirmed') {
-      try {
-        await sendBookingConfirmationEmail({
-          to: appointment.patientEmail,
-          patientName: appointment.patientName,
-          therapistName: appointment.therapistName,
-          date: appointment.date,
-          time: appointment.time,
-          type: appointment.type,
-          status: 'Confirmed',
-        });
-      } catch (mailError) {
-        return res.status(502).json({
-          message: `Appointment status updated to Confirmed, but email delivery failed: ${mailError.message}`,
-          appointment,
-        });
-      }
-    }
 
     return res.json(appointment);
   } catch (error) {

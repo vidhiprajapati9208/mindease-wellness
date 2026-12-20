@@ -1,14 +1,12 @@
 const express = require('express');
-const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Therapist = require('../models/Therapist');
 const { requireAuth, requireRole } = require('../middleware/auth');
-const { sendStaffInviteEmail } = require('../utils/mailer');
 
 const router = express.Router();
 
-const INVITE_EXPIRY_MS = 24 * 60 * 60 * 1000; // 24 hours
-const hashToken = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const slugify = (name) =>
   name
@@ -17,14 +15,14 @@ const slugify = (name) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'therapist';
 
-// All /api/team endpoints are strictly Admin-only (Staff cannot manage team or admins)
+// All /api/team routes are Admin-only (Staff cannot manage team or admins)
 router.use(requireAuth, requireRole('admin'));
 
-// GET /api/team — list doctors & clinic staff alongside linked therapist profile
+// GET /api/team — list doctors & staff alongside linked therapist profile
 router.get('/', async (req, res) => {
   try {
     const teamUsers = await User.find({ role: { $in: ['doctor', 'staff', 'admin'] } })
-      .select('-password -verificationOtpHash -inviteTokenHash -resetTokenHash')
+      .select('-password')
       .sort({ createdAt: -1 });
 
     const therapists = await Therapist.find();
@@ -39,9 +37,8 @@ router.get('/', async (req, res) => {
         name: u.name,
         email: u.email,
         role: u.role,
-        isVerified: u.isVerified,
         isActive: u.isActive,
-        inviteAccepted: u.inviteAccepted,
+        mustChangePassword: Boolean(u.mustChangePassword),
         createdAt: u.createdAt,
         therapistProfile: profile
           ? {
@@ -64,16 +61,35 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST /api/team/invite — admin invites a doctor or staff member via real email (24h token)
-router.post('/invite', async (req, res) => {
+// POST /api/team/add — admin creates doctor or staff with temporary password (no email needed)
+router.post('/add', async (req, res) => {
   try {
-    const { name, email, role, specialization, qualification, experience, roleTitle } = req.body;
+    const {
+      name,
+      email,
+      role,
+      temporaryPassword,
+      specialization,
+      qualification,
+      experience,
+      roleTitle,
+    } = req.body;
 
-    if (!name || !email || !role) {
-      return res.status(400).json({ message: 'Name, email, and role are required.' });
+    if (!name || !String(name).trim() || !email || !role || !temporaryPassword) {
+      return res.status(400).json({
+        message: 'Name, email, role, and temporary password are required.',
+      });
+    }
+    if (!EMAIL_REGEX.test(String(email).trim())) {
+      return res.status(400).json({ message: 'Please provide a valid email address.' });
     }
     if (!['doctor', 'staff'].includes(role)) {
-      return res.status(400).json({ message: 'Invited member role must be doctor or staff.' });
+      return res.status(400).json({ message: 'Added team role must be doctor or staff.' });
+    }
+    if (String(temporaryPassword).length < 8) {
+      return res.status(400).json({
+        message: 'Temporary password must be at least 8 characters long.',
+      });
     }
     if (role === 'doctor' && (!specialization || !qualification || experience === undefined)) {
       return res.status(400).json({
@@ -81,25 +97,22 @@ router.post('/invite', async (req, res) => {
       });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedEmail = String(email).trim().toLowerCase();
     const existing = await User.findOne({ email: normalizedEmail });
     if (existing) {
       return res.status(400).json({ message: 'A user with this email already exists.' });
     }
 
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const inviteTokenHash = hashToken(rawToken);
-    const inviteExpires = new Date(Date.now() + INVITE_EXPIRY_MS);
+    const salt = await bcrypt.genSalt(12);
+    const hashedPassword = await bcrypt.hash(String(temporaryPassword), salt);
 
     const newUser = await User.create({
-      name: name.trim(),
+      name: String(name).trim(),
       email: normalizedEmail,
+      password: hashedPassword,
       role,
-      isVerified: false,
       isActive: true,
-      inviteAccepted: false,
-      inviteTokenHash,
-      inviteExpires,
+      mustChangePassword: true,
     });
 
     let newTherapist = null;
@@ -111,42 +124,26 @@ router.post('/invite', async (req, res) => {
       newTherapist = await Therapist.create({
         userId: newUser._id,
         slug: uniqueSlug,
-        name: name.trim(),
+        name: String(name).trim(),
         email: normalizedEmail,
-        specialization: specialization.trim(),
-        qualification: qualification.trim(),
-        roleTitle: roleTitle ? roleTitle.trim() : 'Clinical Therapist',
+        specialization: String(specialization).trim(),
+        qualification: String(qualification).trim(),
+        roleTitle: roleTitle ? String(roleTitle).trim() : 'Clinical Therapist',
         experience: Number(experience) || 1,
-        approved: false, // Admin must explicitly approve before appearing publicly or taking bookings
+        approved: false, // Admin must approve before appearing publicly or receiving bookings
         isActive: true,
       });
     }
 
-    try {
-      await sendStaffInviteEmail({
-        to: newUser.email,
-        name: newUser.name,
-        role: newUser.role,
-        token: rawToken,
-      });
-    } catch (mailError) {
-      if (newTherapist) await Therapist.findByIdAndDelete(newTherapist._id);
-      await User.findByIdAndDelete(newUser._id);
-      return res.status(502).json({
-        message: `Invite cancelled because email delivery failed: ${mailError.message}`,
-      });
-    }
-
     return res.status(201).json({
-      message: `Invitation email sent to ${newUser.email} (valid for 24 hours).`,
+      message: `${newUser.name} (${newUser.role}) added. Share their temporary password privately—they will be asked to change it on first login.`,
       member: {
         id: newUser._id,
         name: newUser.name,
         email: newUser.email,
         role: newUser.role,
-        isVerified: newUser.isVerified,
         isActive: newUser.isActive,
-        inviteAccepted: newUser.inviteAccepted,
+        mustChangePassword: newUser.mustChangePassword,
         therapistProfile: newTherapist
           ? {
               id: newTherapist._id,
@@ -161,42 +158,42 @@ router.post('/invite', async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Invite team member error:', error);
-    return res.status(500).json({ message: 'Failed to invite team member.' });
+    console.error('Add team member error:', error);
+    return res.status(500).json({ message: 'Failed to create team member.' });
   }
 });
 
-// POST /api/team/:userId/resend-invite
-router.post('/:userId/resend-invite', async (req, res) => {
+// PATCH /api/team/:userId/reset-password — admin assigns a new temporary password for a user
+router.patch('/:userId/reset-password', async (req, res) => {
   try {
-    const user = await User.findById(req.params.userId);
-    if (!user || !['doctor', 'staff'].includes(user.role)) {
-      return res.status(404).json({ message: 'Invited team member not found.' });
-    }
-    if (user.inviteAccepted) {
-      return res.status(400).json({ message: 'This user has already accepted their invitation.' });
+    const { temporaryPassword } = req.body;
+    if (!temporaryPassword || String(temporaryPassword).length < 8) {
+      return res.status(400).json({
+        message: 'Temporary password must be at least 8 characters long.',
+      });
     }
 
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    user.inviteTokenHash = hashToken(rawToken);
-    user.inviteExpires = new Date(Date.now() + INVITE_EXPIRY_MS);
+    const user = await User.findById(req.params.userId);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found.' });
+    }
+    if (user.role === 'admin' && user._id.toString() !== req.user.id) {
+      return res.status(403).json({ message: 'Other admin passwords cannot be reset here.' });
+    }
+
+    const salt = await bcrypt.genSalt(12);
+    user.password = await bcrypt.hash(String(temporaryPassword), salt);
+    user.mustChangePassword = true;
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
     await user.save();
 
-    try {
-      await sendStaffInviteEmail({
-        to: user.email,
-        name: user.name,
-        role: user.role,
-        token: rawToken,
-      });
-    } catch (mailError) {
-      return res.status(502).json({ message: `Failed to resend invite email: ${mailError.message}` });
-    }
-
-    return res.json({ message: `Invitation resent to ${user.email}.` });
+    return res.json({
+      message: `Temporary password set for ${user.name} (${user.email}). They must change it on next login.`,
+    });
   } catch (error) {
-    console.error('Resend invite error:', error);
-    return res.status(500).json({ message: 'Failed to resend invitation.' });
+    console.error('Admin reset password error:', error);
+    return res.status(500).json({ message: 'Failed to reset user password.' });
   }
 });
 
