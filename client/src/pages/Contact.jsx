@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import api from '../services/api';
+import { SITE_CONFIG } from '../config/siteConfig';
 import { MapPin, Phone, Mail, Clock, Send, CheckCircle, ExternalLink } from 'lucide-react';
 
 const Contact = () => {
@@ -11,18 +12,18 @@ const Contact = () => {
   });
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setError('');
     try {
       await api.post('/contact', formData);
       setSubmitted(true);
       setFormData({ firstName: '', lastName: '', email: '', message: '' });
     } catch (err) {
-      // Offline fallback
-      setSubmitted(true);
-      setFormData({ firstName: '', lastName: '', email: '', message: '' });
+      setError(err.response?.data?.message || 'Failed to send your message. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -30,7 +31,6 @@ const Contact = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-16">
-      
       {/* Editorial Header */}
       <div className="text-center max-w-3xl mx-auto space-y-5">
         <div className="inline-block px-4 py-1.5 rounded-full bg-[#faecea] dark:bg-[#2a1725] text-dustyRose text-xs font-semibold uppercase tracking-[0.2em] border border-[#ecd8d4] dark:border-pink-500/30">
@@ -46,7 +46,6 @@ const Contact = () => {
 
       {/* 2-Column Info & Form */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-        
         {/* Left Column: Contact Information */}
         <div className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl p-8 sm:p-12 space-y-8 card-soft-rose">
           <div>
@@ -68,8 +67,8 @@ const Contact = () => {
                   Sanctuary Address
                 </h4>
                 <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400">
-                  123 Sanctuary Way, Wellness Gardens, Suite 400<br />
-                  Health District, NY 10001
+                  {SITE_CONFIG.contact.addressLine1}<br />
+                  ({SITE_CONFIG.contact.addressLine2})
                 </p>
               </div>
             </div>
@@ -83,7 +82,7 @@ const Contact = () => {
                   Direct Line
                 </h4>
                 <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400">
-                  +1 (800) 123-EASE (3273)
+                  {SITE_CONFIG.contact.phoneDisplay}
                 </p>
               </div>
             </div>
@@ -97,7 +96,7 @@ const Contact = () => {
                   Confidential Email
                 </h4>
                 <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400">
-                  sanctuary@mindease.com
+                  {SITE_CONFIG.email}
                 </p>
               </div>
             </div>
@@ -111,17 +110,26 @@ const Contact = () => {
                   Consultation Hours
                 </h4>
                 <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400">
-                  Mon – Fri: 8:00 AM – 8:00 PM<br />
-                  Sat – Sun: 9:00 AM – 4:00 PM
+                  {SITE_CONFIG.contact.hoursWeekday}<br />
+                  {SITE_CONFIG.contact.hoursWeekend}
                 </p>
               </div>
             </div>
           </div>
 
           <div className="p-4 rounded-2xl bg-[#faecea] dark:bg-[#2a1725] border border-[#ecd8d4] dark:border-pink-500/30 text-xs text-stone-700 dark:text-stone-300">
-            <span className="font-bold text-dustyRose block mb-1">Emergency 24/7 Support:</span>
-            If you or someone you love is experiencing acute emotional crisis, please call or text{' '}
-            <a href="tel:988" className="font-bold text-dustyRose underline">988</a> immediately.
+            <span className="font-bold text-[#8f2940] dark:text-rose-300 block mb-1">
+              {SITE_CONFIG.crisisHelpline.name}:
+            </span>
+            If you or someone you love is experiencing acute emotional distress, please call{' '}
+            <a href={`tel:${SITE_CONFIG.crisisHelpline.number}`} className="font-bold text-[#8f2940] dark:text-rose-300 underline">
+              {SITE_CONFIG.crisisHelpline.number}
+            </a>{' '}
+            or{' '}
+            <a href={`tel:${SITE_CONFIG.crisisHelpline.tollFree}`} className="font-bold text-[#8f2940] dark:text-rose-300 underline">
+              {SITE_CONFIG.crisisHelpline.tollFree}
+            </a>{' '}
+            immediately.
           </div>
         </div>
 
@@ -135,6 +143,12 @@ const Contact = () => {
               Send a Message
             </h2>
           </div>
+
+          {error && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs sm:text-sm">
+              {error}
+            </div>
+          )}
 
           {submitted ? (
             <div className="p-8 rounded-2xl bg-[#faecea] border border-[#ecd8d4] text-center space-y-4">
@@ -223,7 +237,6 @@ const Contact = () => {
             </form>
           )}
         </div>
-
       </div>
 
       {/* Map Location Card */}
@@ -257,7 +270,6 @@ const Contact = () => {
           ></iframe>
         </div>
       </div>
-
     </div>
   );
 };

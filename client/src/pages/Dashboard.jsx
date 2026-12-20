@@ -12,116 +12,40 @@ import {
   LogOut,
   X,
   FileText,
-  User,
-  CheckCircle,
-  Stethoscope,
-  Trash2
+  User
 } from 'lucide-react';
 
-const initialRoster = [
-  {
-    _id: '1',
-    patientName: 'jhon doe',
-    patientId: 'L-1775824221026',
-    patientAge: 'N/A',
-    time: '10:00 AM',
-    type: 'In-Person',
-    status: 'Upcoming',
-    therapistName: 'Dr. Marcus Johnson',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'Pending Evaluation'
-  },
-  {
-    _id: '2',
-    patientName: 'viral darji',
-    patientId: 'L-1776054808031',
-    patientAge: 'N/A',
-    time: '10:00 AM',
-    type: 'In-Person',
-    status: 'In Session',
-    therapistName: 'Dr. Emily Chen',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'treatment plans'
-  },
-  {
-    _id: '3',
-    patientName: 'elis doe',
-    patientId: 'L-1775824268696',
-    patientAge: 'N/A',
-    time: '02:00 PM',
-    type: 'In-Person',
-    status: 'In Session',
-    therapistName: 'Unassigned Provider',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'treatment pain'
-  },
-  {
-    _id: '4',
-    patientName: 'john doe',
-    patientId: 'L-1775824221026',
-    patientAge: 'N/A',
-    time: '10:00 AM',
-    type: 'In-Person',
-    status: 'Completed',
-    therapistName: 'Dr. Emily Chen',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'treatment plan'
-  },
-  {
-    _id: '5',
-    patientName: 'Manual Patient',
-    patientId: 'L-1775030555600',
-    patientAge: 'N/A',
-    time: '11:00 AM',
-    type: 'In-Person',
-    status: 'In Session',
-    therapistName: 'Dr. Smith',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'Testing manual patient addition'
-  },
-  {
-    _id: '6',
-    patientName: 'Final Test',
-    patientId: 'L-1775030482382',
-    patientAge: 'N/A',
-    time: '09:00 AM',
-    type: 'In-Person',
-    status: 'Upcoming',
-    therapistName: 'Unassigned Provider',
-    therapistRole: 'Provider',
-    visitHistory: 'New Patient',
-    clinicalDetails: 'Routine checkup'
-  }
-];
+const formatRosterItem = (item, index = 0) => ({
+  ...item,
+  patientId: item.patientId || `L-1775824${item._id?.slice(-6) || index + 1000}`,
+  clinicalDetails: item.clinicalDetails || item.issue || 'Routine checkup',
+});
 
 const Dashboard = () => {
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const navigate = useNavigate();
 
-  const [roster, setRoster] = useState(initialRoster);
-  const [loading, setLoading] = useState(false);
+  const [roster, setRoster] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [stats, setStats] = useState({
-    patientsToday: 6,
-    inSession: 3,
+    patientsToday: 0,
+    inSession: 0,
     waitingRoom: 0,
-    providersActive: 3,
+    providersActive: 0,
   });
 
   // Modal states
   const [showAddPatientModal, setShowAddPatientModal] = useState(false);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const [submittingPatient, setSubmittingPatient] = useState(false);
 
-  // New patient modal form fields matching Fig 14.12
   const [newPatient, setNewPatient] = useState({
     fullName: '',
     age: '29',
     scheduledTime: '03:00 PM',
-    doctor: 'Dr. Emily Chen',
+    doctor: 'Dr. Emily Chen, PhD',
     doctorRole: 'Psychologist, Therapist...',
     sessionType: 'In-Person',
     clinicalDetails: '',
@@ -129,23 +53,21 @@ const Dashboard = () => {
 
   const fetchRoster = async () => {
     setLoading(true);
+    setError('');
     try {
-      const res = await api.get('/appointments');
-      if (res.data && res.data.length > 0) {
-        // Map data to include display IDs if needed
-        const mapped = res.data.map((item, index) => ({
-          ...item,
-          patientId: item.patientId || `L-1775824${item._id?.slice(-6) || index + 1000}`,
-          clinicalDetails: item.clinicalDetails || item.issue || 'Routine checkup',
-        }));
-        setRoster(mapped);
+      const [res, statsRes] = await Promise.all([
+        api.get('/appointments'),
+        api.get('/appointments/stats'),
+      ]);
+
+      if (Array.isArray(res.data)) {
+        setRoster(res.data.map(formatRosterItem));
       }
-      const statsRes = await api.get('/appointments/stats');
       if (statsRes.data) {
         setStats(statsRes.data);
       }
     } catch (e) {
-      console.log('Using local roster data');
+      setError(e.response?.data?.message || 'Failed to load clinic dashboard data.');
     } finally {
       setLoading(false);
     }
@@ -156,60 +78,71 @@ const Dashboard = () => {
   }, []);
 
   const handleStatusChange = async (id, newStatus) => {
+    setError('');
     try {
-      await api.patch(`/appointments/${id}/status`, { status: newStatus });
+      const res = await api.patch(`/appointments/${id}/status`, { status: newStatus });
+      const updated = res.data;
+      setRoster((prev) =>
+        prev.map((item) =>
+          item._id === id ? formatRosterItem({ ...item, ...updated }) : item
+        )
+      );
+      const statsRes = await api.get('/appointments/stats');
+      if (statsRes.data) setStats(statsRes.data);
     } catch (e) {
-      // Local update
+      setError(e.response?.data?.message || 'Failed to update appointment status.');
     }
-    setRoster((prev) =>
-      prev.map((item) => (item._id === id ? { ...item, status: newStatus } : item))
-    );
   };
 
   const handleAddPatientSubmit = async (e) => {
     e.preventDefault();
-    if (!newPatient.fullName) return;
+    if (!newPatient.fullName.trim()) return;
 
-    const newRecord = {
-      _id: 'apt_' + Date.now(),
-      patientName: newPatient.fullName,
-      patientId: `L-${Date.now()}`,
+    setModalError('');
+    setSubmittingPatient(true);
+
+    const payload = {
+      patientName: newPatient.fullName.trim(),
       patientAge: newPatient.age || 'N/A',
-      patientEmail: `${newPatient.fullName.toLowerCase().replace(/\s+/g, '.')}@example.com`,
+      patientEmail: `${newPatient.fullName.trim().toLowerCase().replace(/\s+/g, '.')}@example.com`,
       patientPhone: '(555) 012-3456',
       time: newPatient.scheduledTime,
       date: new Date().toISOString().split('T')[0],
       type: newPatient.sessionType,
       status: 'Upcoming',
       therapistName: newPatient.doctor,
-      therapistRole: 'Provider',
+      therapistRole: newPatient.doctorRole || 'Provider',
       visitHistory: 'New Patient',
       clinicalDetails: newPatient.clinicalDetails || 'Intake assessment',
     };
 
     try {
-      await api.post('/appointments', newRecord);
+      const res = await api.post('/appointments', payload);
+      const savedAppointment = res.data?.appointment || res.data?.data;
+      if (savedAppointment) {
+        setRoster((prev) => [formatRosterItem(savedAppointment), ...prev]);
+      }
+      setStats((prev) => ({ ...prev, patientsToday: prev.patientsToday + 1 }));
+      setShowAddPatientModal(false);
+      setNewPatient({
+        fullName: '',
+        age: '29',
+        scheduledTime: '03:00 PM',
+        doctor: 'Dr. Emily Chen, PhD',
+        doctorRole: 'Psychologist, Therapist...',
+        sessionType: 'In-Person',
+        clinicalDetails: '',
+      });
     } catch (err) {
-      console.log('Saved to state');
+      setModalError(err.response?.data?.message || 'Failed to add patient to roster.');
+    } finally {
+      setSubmittingPatient(false);
     }
-
-    setRoster([newRecord, ...roster]);
-    setStats((prev) => ({ ...prev, patientsToday: prev.patientsToday + 1 }));
-    setShowAddPatientModal(false);
-    setNewPatient({
-      fullName: '',
-      age: '29',
-      scheduledTime: '03:00 PM',
-      doctor: 'Dr. Emily Chen',
-      doctorRole: 'Psychologist, Therapist...',
-      sessionType: 'In-Person',
-      clinicalDetails: '',
-    });
   };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      {/* Top Header matching Fig 14.8 */}
+      {/* Top Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-mindDark-border pb-6">
         <div>
           <div className="flex items-center gap-3">
@@ -241,9 +174,21 @@ const Dashboard = () => {
         </button>
       </div>
 
-      {/* 4 Stat Cards matching Fig 14.8 */}
+      {error && (
+        <div className="p-4 rounded-2xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs sm:text-sm flex items-center justify-between">
+          <span>⚠️ {error}</span>
+          <button
+            type="button"
+            onClick={() => setError('')}
+            className="text-rose-200 hover:underline text-xs font-bold ml-4"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* 4 Stat Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        {/* Stat 1: Patients Today */}
         <div className="bg-mindDark-900 border border-pink-500/20 rounded-2xl p-5 flex items-center gap-4 card-hover-lift shadow-lg shadow-pink-500/5">
           <div className="w-12 h-12 rounded-xl bg-pink-500/15 border border-pink-500/30 text-pink-400 flex items-center justify-center shrink-0">
             <Users className="w-6 h-6" />
@@ -254,7 +199,6 @@ const Dashboard = () => {
           </div>
         </div>
 
-        {/* Stat 2: In Session */}
         <div className="bg-mindDark-900 border border-pink-500/20 rounded-2xl p-5 flex items-center gap-4 card-hover-lift shadow-lg shadow-pink-500/5">
           <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
             <Activity className="w-6 h-6" />
@@ -265,7 +209,6 @@ const Dashboard = () => {
           </div>
         </div>
 
-        {/* Stat 3: Waiting Room */}
         <div className="bg-mindDark-900 border border-pink-500/20 rounded-2xl p-5 flex items-center gap-4 card-hover-lift shadow-lg shadow-pink-500/5">
           <div className="w-12 h-12 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
             <Clock className="w-6 h-6" />
@@ -276,7 +219,6 @@ const Dashboard = () => {
           </div>
         </div>
 
-        {/* Stat 4: Providers Active */}
         <div className="bg-mindDark-900 border border-pink-500/20 rounded-2xl p-5 flex items-center gap-4 card-hover-lift shadow-lg shadow-pink-500/5">
           <div className="w-12 h-12 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
             <CalendarDays className="w-6 h-6" />
@@ -288,9 +230,8 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Patient Roster Card matching Fig 14.8 */}
+      {/* Patient Roster Card */}
       <div className="bg-mindDark-900 border border-pink-500/20 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
-        {/* Title + Add Patient Button */}
         <div className="flex items-center justify-between flex-wrap gap-4 border-b border-pink-500/20 pb-5">
           <div className="flex items-center gap-2.5">
             <FileText className="w-5 h-5 text-pink-400" />
@@ -300,7 +241,10 @@ const Dashboard = () => {
           </div>
 
           <button
-            onClick={() => setShowAddPatientModal(true)}
+            onClick={() => {
+              setModalError('');
+              setShowAddPatientModal(true);
+            }}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-pink-500 via-rose-500 to-pink-600 hover:from-pink-600 hover:to-rose-600 text-white text-xs font-semibold shadow-md shadow-pink-500/30 hover:scale-105 active:scale-95 transition-all"
           >
             <Plus className="w-4 h-4" />
@@ -309,90 +253,101 @@ const Dashboard = () => {
         </div>
 
         {/* Roster Items */}
-        <div className="space-y-3.5">
-          {roster.map((p) => (
-            <div
-              key={p._id}
-              className="bg-mindDark-950/80 border border-mindDark-border rounded-2xl p-4 sm:p-5 hover:border-slate-700 transition-colors"
-            >
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                {/* Col 1: Patient Identity & Time */}
-                <div className="md:col-span-4 flex items-start gap-3.5">
-                  <div className="w-10 h-10 rounded-full bg-mindDark-800 border border-mindDark-border flex items-center justify-center text-slate-400 shrink-0">
-                    <User className="w-5 h-5" />
+        {loading ? (
+          <div className="py-10 text-center text-sm text-slate-400">
+            <RefreshCw className="w-5 h-5 animate-spin text-mindCyan mx-auto mb-2" />
+            <span>Loading patient roster...</span>
+          </div>
+        ) : roster.length === 0 ? (
+          <div className="py-10 text-center text-sm text-slate-400">
+            No appointments found in the roster.
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            {roster.map((p) => (
+              <div
+                key={p._id}
+                className="bg-mindDark-950/80 border border-mindDark-border rounded-2xl p-4 sm:p-5 hover:border-slate-700 transition-colors"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                  {/* Col 1: Patient Identity & Time */}
+                  <div className="md:col-span-4 flex items-start gap-3.5">
+                    <div className="w-10 h-10 rounded-full bg-mindDark-800 border border-mindDark-border flex items-center justify-center text-slate-400 shrink-0">
+                      <User className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-bold text-white capitalize">
+                        {p.patientName}
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        ID: {p.patientId} • Age: {p.patientAge || 'N/A'}
+                      </p>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <span className="text-[11px] text-mindCyan font-medium flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {p.time} ({p.type || 'In-Person'})
+                        </span>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                            p.status === 'In Session'
+                              ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800'
+                              : p.status === 'Completed'
+                              ? 'bg-blue-950/80 text-blue-400 border border-blue-800'
+                              : p.status === 'Cancelled'
+                              ? 'bg-rose-950/80 text-rose-400 border border-rose-800'
+                              : 'bg-slate-800 text-slate-300 border border-slate-700'
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-white capitalize">
-                      {p.patientName}
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      ID: {p.patientId || 'L-1775824221026'} • Age: {p.patientAge || 'N/A'}
+
+                  {/* Col 2: Meeting with */}
+                  <div className="md:col-span-4 space-y-1 pl-0 md:pl-2">
+                    <span className="text-[10px] uppercase font-semibold text-slate-500 tracking-wider">
+                      Meeting With
+                    </span>
+                    <p className="text-xs font-bold text-mindCyan">{p.therapistName}</p>
+                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                      <span>{p.therapistRole || 'Provider'}</span>
+                      <span className="text-slate-600">•</span>
+                      <span className="text-slate-400 font-medium">{p.visitHistory || 'New Patient'}</span>
+                    </div>
+                  </div>
+
+                  {/* Col 3: Clinical details & Status controls */}
+                  <div className="md:col-span-4 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[10px] uppercase font-semibold text-rose-400 tracking-wider">
+                      <Activity className="w-3 h-3" />
+                      <span>Clinical Condition Details</span>
+                    </div>
+                    <p className="text-xs text-slate-300 line-clamp-2">
+                      {p.clinicalDetails || 'Pending initial doctor evaluation'}
                     </p>
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <span className="text-[11px] text-mindCyan font-medium flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {p.time} ({p.type || 'In-Person'})
-                      </span>
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                          p.status === 'In Session'
-                            ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800'
-                            : p.status === 'Completed'
-                            ? 'bg-blue-950/80 text-blue-400 border border-blue-800'
-                            : 'bg-slate-800 text-slate-300 border border-slate-700'
-                        }`}
+
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        onClick={() => handleStatusChange(p._id, 'In Session')}
+                        className="px-2 py-0.5 rounded text-[10px] bg-emerald-950/60 hover:bg-emerald-900 text-emerald-400 border border-emerald-900"
                       >
-                        {p.status}
-                      </span>
+                        Start Session
+                      </button>
+                      <button
+                        onClick={() => handleStatusChange(p._id, 'Completed')}
+                        className="px-2 py-0.5 rounded text-[10px] bg-blue-950/60 hover:bg-blue-900 text-blue-400 border border-blue-900"
+                      >
+                        Mark Done
+                      </button>
                     </div>
                   </div>
                 </div>
-
-                {/* Col 2: Meeting with */}
-                <div className="md:col-span-4 space-y-1 pl-0 md:pl-2">
-                  <span className="text-[10px] uppercase font-semibold text-slate-500 tracking-wider">
-                    Meeting With
-                  </span>
-                  <p className="text-xs font-bold text-mindCyan">{p.therapistName}</p>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                    <span>{p.therapistRole || 'Provider'}</span>
-                    <span className="text-slate-600">•</span>
-                    <span className="text-slate-400 font-medium">{p.visitHistory || 'New Patient'}</span>
-                  </div>
-                </div>
-
-                {/* Col 3: Clinical details & Status controls */}
-                <div className="md:col-span-4 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-[10px] uppercase font-semibold text-rose-400 tracking-wider">
-                    <Activity className="w-3 h-3" />
-                    <span>Clinical Condition Details</span>
-                  </div>
-                  <p className="text-xs text-slate-300 line-clamp-2">
-                    {p.clinicalDetails || 'Pending initial doctor evaluation'}
-                  </p>
-
-                  {/* Quick status toggles */}
-                  <div className="flex items-center gap-1.5 pt-1">
-                    <button
-                      onClick={() => handleStatusChange(p._id, 'In Session')}
-                      className="px-2 py-0.5 rounded text-[10px] bg-emerald-950/60 hover:bg-emerald-900 text-emerald-400 border border-emerald-900"
-                    >
-                      Start Session
-                    </button>
-                    <button
-                      onClick={() => handleStatusChange(p._id, 'Completed')}
-                      className="px-2 py-0.5 rounded text-[10px] bg-blue-950/60 hover:bg-blue-900 text-blue-400 border border-blue-900"
-                    >
-                      Mark Done
-                    </button>
-                  </div>
-                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
-        {/* View Entire Schedule Link matching Fig 14.8 bottom */}
         <div className="pt-4 text-center border-t border-mindDark-border/60">
           <button
             onClick={() => setShowScheduleModal(true)}
@@ -403,10 +358,10 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {/* Modal 1: Register New Patient / Add Patient to Roster (Fig 14.12) */}
+      {/* Modal 1: Register New Patient */}
       {showAddPatientModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-mindDark-900 border border-mindDark-border rounded-3xl w-full max-w-lg p-6 sm:p-8 space-y-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-mindDark-900 border border-mindDark-border rounded-3xl w-full max-w-lg p-6 sm:p-8 space-y-6 shadow-2xl relative">
             <div className="flex items-center justify-between border-b border-mindDark-border/60 pb-4">
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <Plus className="w-5 h-5 text-mindCyan" />
@@ -419,6 +374,12 @@ const Dashboard = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {modalError && (
+              <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs">
+                ⚠️ {modalError}
+              </div>
+            )}
 
             <form onSubmit={handleAddPatientSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -468,7 +429,7 @@ const Dashboard = () => {
                   </label>
                   <input
                     type="text"
-                    placeholder="Dr. Emily Chen"
+                    placeholder="Dr. Emily Chen, PhD"
                     value={newPatient.doctor}
                     onChange={(e) => setNewPatient({ ...newPatient, doctor: e.target.value })}
                     className="w-full px-3.5 py-2 bg-mindDark-950 border border-mindDark-border rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-mindCyan"
@@ -527,9 +488,10 @@ const Dashboard = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-mindCyan hover:bg-mindCyan-hover text-white text-xs font-bold shadow-md shadow-mindCyan/25"
+                  disabled={submittingPatient}
+                  className="px-5 py-2 rounded-xl bg-mindCyan hover:bg-mindCyan-hover disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-mindCyan/25"
                 >
-                  Add Patient to Roster
+                  {submittingPatient ? 'Adding...' : 'Add Patient to Roster'}
                 </button>
               </div>
             </form>
@@ -537,10 +499,10 @@ const Dashboard = () => {
         </div>
       )}
 
-      {/* Modal 2: Clinic Master Schedule (Weekly) matching Fig 14.13 */}
+      {/* Modal 2: Clinic Master Schedule (Weekly) */}
       {showScheduleModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-mindDark-900 border border-mindDark-border rounded-3xl w-full max-w-5xl p-6 sm:p-8 space-y-6 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+          <div className="bg-mindDark-900 border border-mindDark-border rounded-3xl w-full max-w-5xl p-6 sm:p-8 space-y-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-mindDark-border/60 pb-4">
               <h3 className="text-xl font-bold text-white flex items-center gap-2">
                 <CalendarDays className="w-5 h-5 text-mindCyan" />
@@ -554,7 +516,6 @@ const Dashboard = () => {
               </button>
             </div>
 
-            {/* 5 Day Columns matching Fig 14.13 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               {/* Monday */}
               <div className="bg-mindDark-950/70 border border-mindDark-border/80 rounded-2xl p-4 space-y-3">

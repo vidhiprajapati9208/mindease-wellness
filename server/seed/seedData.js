@@ -30,7 +30,7 @@ const therapistsData = [
     specialization: 'Clinical Social Worker • Trauma & Depression Recovery',
     experience: 8,
     bio: 'Sarah is deeply passionate about helping clients unburden themselves from past grief and trauma. Her approach is trauma-informed, deeply gentle, and paced entirely by what feels safe and comfortable to you.',
-    imageUrl: 'https://images.unsplash.com/photo-1594824813580-c11f7c5e532a?auto=format&fit=crop&w=600&q=80'
+    imageUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&fm=webp&w=600&q=75'
   }
 ];
 

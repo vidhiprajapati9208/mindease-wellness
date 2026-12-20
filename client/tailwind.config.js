@@ -31,11 +31,11 @@ export default {
           700: '#973833',
         },
         dustyRose: {
-          DEFAULT: '#d9778a',
-          hover: '#c86377',
+          DEFAULT: '#a83850',
+          hover: '#912e43',
           light: '#fce7f3',
-          dark: '#9d3b50',
-          glow: 'rgba(217, 119, 138, 0.35)'
+          dark: '#8f2940',
+          glow: 'rgba(168, 56, 80, 0.35)'
         },
         mindPink: {
           DEFAULT: '#d9778a',

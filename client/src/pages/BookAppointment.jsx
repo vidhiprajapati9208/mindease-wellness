@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
-import { Calendar, Clock, CheckCircle2, ArrowRight, ArrowLeft, User, Mail, Phone, FileText, Sparkles } from 'lucide-react';
+import { CheckCircle2, ArrowRight, ArrowLeft, User, Mail, Phone } from 'lucide-react';
 
 const availableSlots = [
   '09:00 AM',
@@ -16,12 +17,14 @@ const availableSlots = [
 const BookAppointment = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user, isAdmin } = useAuth();
   const preSelectedDoctor = searchParams.get('doctor') || 'Dr. Emily Chen, PhD';
 
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({
-    fullName: '',
-    email: '',
+    fullName: user?.name || '',
+    email: user?.email || '',
     phone: '',
     reason: '',
     doctor: preSelectedDoctor,
@@ -35,6 +38,24 @@ const BookAppointment = () => {
   const [bookingConfirmed, setBookingConfirmed] = useState(false);
   const [appointmentResult, setAppointmentResult] = useState(null);
   const [conflictError, setConflictError] = useState('');
+  const [bookingError, setBookingError] = useState('');
+
+  useEffect(() => {
+    const doctorParam = searchParams.get('doctor');
+    if (doctorParam) {
+      setFormData((prev) => ({ ...prev, doctor: doctorParam }));
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (user) {
+      setFormData((prev) => ({
+        ...prev,
+        fullName: prev.fullName || user.name || '',
+        email: prev.email || user.email || '',
+      }));
+    }
+  }, [user]);
 
   useEffect(() => {
     const fetchTherapists = async () => {
@@ -64,17 +85,18 @@ const BookAppointment = () => {
   };
 
   const handleBack = () => {
+    setBookingError('');
     if (step > 1) setStep(step - 1);
   };
 
   const handleConfirmBooking = async () => {
     setIsSubmitting(true);
     setConflictError('');
+    setBookingError('');
     try {
       const payload = {
-        patientName: formData.fullName || 'Guest Patient',
-        patientEmail: formData.email || 'patient@example.com',
-        patientPhone: formData.phone || '(555) 000-0000',
+        ...(isAdmin ? { patientName: formData.fullName, patientEmail: formData.email } : {}),
+        patientPhone: formData.phone,
         therapistName: formData.doctor,
         therapistRole: 'Provider',
         date: formData.date,
@@ -86,19 +108,19 @@ const BookAppointment = () => {
       };
 
       const res = await api.post('/appointments', payload);
-      setAppointmentResult(res.data?.appointment || payload);
+      setAppointmentResult(res.data?.appointment || res.data?.data);
       setBookingConfirmed(true);
     } catch (err) {
-      if (err.response && err.response.status === 409) {
+      if (err.response?.status === 401) {
+        navigate('/login', {
+          replace: true,
+          state: { from: location, message: 'Please login to book an appointment' }
+        });
+      } else if (err.response?.status === 409) {
         setConflictError(err.response.data?.message || 'This time slot is already booked. Please choose another slot.');
         setStep(2);
       } else {
-        setAppointmentResult({
-          ...formData,
-          patientName: formData.fullName,
-          _id: 'APT-' + Math.floor(100000 + Math.random() * 900000),
-        });
-        setBookingConfirmed(true);
+        setBookingError(err.response?.data?.message || 'Failed to complete reservation. Please try again.');
       }
     } finally {
       setIsSubmitting(false);
@@ -107,7 +129,6 @@ const BookAppointment = () => {
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-16 space-y-12">
-      
       {/* Title & subtitle */}
       <div className="text-center space-y-4">
         <div className="inline-block px-4 py-1.5 rounded-full bg-[#faecea] dark:bg-[#2a1725] text-dustyRose text-xs font-semibold uppercase tracking-[0.2em] border border-[#ecd8d4] dark:border-pink-500/30">
@@ -132,23 +153,23 @@ const BookAppointment = () => {
               Session Confirmed
             </h2>
             <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 max-w-md mx-auto">
-              Your consultation with <strong className="text-dustyRose font-semibold">{formData.doctor}</strong> is reserved with love and care.
+              Your consultation with <strong className="text-dustyRose font-semibold">{appointmentResult?.therapistName || formData.doctor}</strong> is reserved with love and care.
             </p>
           </div>
 
           <div className="bg-[#fbf4f2] dark:bg-[#251222] border border-[#ecd8d4] dark:border-pink-500/20 rounded-2xl p-6 max-w-md mx-auto text-left text-xs sm:text-sm space-y-2.5 text-stone-700 dark:text-stone-300">
-            <p><span className="text-stone-500">Patient:</span> <strong className="text-stone-900 dark:text-rose-100">{formData.fullName}</strong></p>
-            <p><span className="text-stone-500">Scheduled:</span> <strong className="text-stone-900 dark:text-rose-100">{formData.date} at {formData.time}</strong></p>
-            <p><span className="text-stone-500">Format:</span> <strong className="text-dustyRose font-semibold">{formData.sessionType}</strong></p>
-            <p><span className="text-stone-500">Status:</span> <span className="px-2.5 py-0.5 rounded-full bg-[#faecea] text-dustyRose font-semibold text-xs border border-[#ecd8d4]">Upcoming</span></p>
+            <p><span className="text-stone-500">Patient:</span> <strong className="text-stone-900 dark:text-rose-100">{appointmentResult?.patientName || formData.fullName}</strong></p>
+            <p><span className="text-stone-500">Scheduled:</span> <strong className="text-stone-900 dark:text-rose-100">{appointmentResult?.date || formData.date} at {appointmentResult?.time || formData.time}</strong></p>
+            <p><span className="text-stone-500">Format:</span> <strong className="text-dustyRose font-semibold">{appointmentResult?.type || formData.sessionType}</strong></p>
+            <p><span className="text-stone-500">Status:</span> <span className="px-2.5 py-0.5 rounded-full bg-[#faecea] text-dustyRose font-semibold text-xs border border-[#ecd8d4]">{appointmentResult?.status || 'Upcoming'}</span></p>
           </div>
 
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
             <button
-              onClick={() => navigate('/dashboard')}
+              onClick={() => navigate(isAdmin ? '/dashboard' : '/profile')}
               className="px-8 py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest shadow-md shadow-dustyRose/25 transition-all cursor-pointer"
             >
-              View In Clinic Dashboard
+              {isAdmin ? 'View In Clinic Dashboard' : 'View My Sessions'}
             </button>
             <button
               onClick={() => {
@@ -171,6 +192,19 @@ const BookAppointment = () => {
                 type="button"
                 onClick={() => setConflictError('')}
                 className="text-dustyRose hover:underline ml-2 text-xs font-bold"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {bookingError && (
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs sm:text-sm flex items-center justify-between">
+              <span>⚠️ {bookingError}</span>
+              <button
+                type="button"
+                onClick={() => setBookingError('')}
+                className="text-rose-600 dark:text-rose-300 hover:underline ml-2 text-xs font-bold"
               >
                 Dismiss
               </button>
@@ -222,10 +256,13 @@ const BookAppointment = () => {
                       type="text"
                       name="fullName"
                       required
+                      readOnly={!isAdmin}
                       placeholder="e.g. Vidhi Prajapati"
                       value={formData.fullName}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-dustyRose transition-colors"
+                      className={`w-full pl-10 pr-4 py-3 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-dustyRose transition-colors ${
+                        !isAdmin ? 'opacity-80 cursor-not-allowed' : ''
+                      }`}
                     />
                   </div>
                 </div>
@@ -240,14 +277,23 @@ const BookAppointment = () => {
                       type="email"
                       name="email"
                       required
+                      readOnly={!isAdmin}
                       placeholder="vidhi@example.com"
                       value={formData.email}
                       onChange={handleChange}
-                      className="w-full pl-10 pr-4 py-3 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-dustyRose transition-colors"
+                      className={`w-full pl-10 pr-4 py-3 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-dustyRose transition-colors ${
+                        !isAdmin ? 'opacity-80 cursor-not-allowed' : ''
+                      }`}
                     />
                   </div>
                 </div>
               </div>
+
+              {!isAdmin && (
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 -mt-3">
+                  Booked under your signed-in account ({user?.email}).
+                </p>
+              )}
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 dark:text-stone-300 mb-1.5">

@@ -3,12 +3,24 @@ import api from '../services/api';
 
 const AuthContext = createContext();
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
+const getStoredUser = () => {
+  if (typeof window === 'undefined') return null;
+  try {
     const saved = localStorage.getItem('mindease_user') || localStorage.getItem('mindcare_user');
     return saved ? JSON.parse(saved) : null;
+  } catch {
+    localStorage.removeItem('mindease_user');
+    localStorage.removeItem('mindcare_user');
+    return null;
+  }
+};
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(getStoredUser);
+  const [token, setToken] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    return localStorage.getItem('mindease_token') || localStorage.getItem('mindcare_token') || null;
   });
-  const [token, setToken] = useState(() => localStorage.getItem('mindease_token') || localStorage.getItem('mindcare_token') || null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -27,6 +39,36 @@ export const AuthProvider = ({ children }) => {
     }
   }, [token, user]);
 
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setUser(null);
+      setToken(null);
+    };
+    window.addEventListener('mindease:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('mindease:unauthorized', handleUnauthorized);
+  }, []);
+
+  // Validate stored token on initial mount so expired/mock tokens are cleared immediately
+  useEffect(() => {
+    const verifySession = async () => {
+      if (!token) return;
+      try {
+        const res = await api.get('/auth/me');
+        if (res.data) {
+          setUser({
+            id: res.data._id || res.data.id,
+            name: res.data.name,
+            email: res.data.email,
+            role: res.data.role,
+          });
+        }
+      } catch {
+        // 401 interceptor handles clearing invalid/expired tokens
+      }
+    };
+    verifySession();
+  }, []);
+
   const login = async (email, password) => {
     setLoading(true);
     try {
@@ -36,51 +78,24 @@ export const AuthProvider = ({ children }) => {
       setUser(userData);
       return { success: true, user: userData };
     } catch (error) {
-      // Fallback for offline/mock demo mode
-      if (email.toLowerCase().includes('admin') || email.toLowerCase().includes('kp123')) {
-        const mockAdmin = {
-          id: 'admin_demo_id',
-          name: 'Clinic Staff Admin',
-          email: email,
-          role: 'admin',
-        };
-        setUser(mockAdmin);
-        setToken('mock_admin_jwt_token');
-        return { success: true, user: mockAdmin };
-      } else {
-        const mockPatient = {
-          id: 'patient_demo_id',
-          name: email.split('@')[0] || 'John Patient',
-          email: email,
-          role: 'patient',
-        };
-        setUser(mockPatient);
-        setToken('mock_patient_jwt_token');
-        return { success: true, user: mockPatient };
-      }
+      const message = error.response?.data?.message || 'Unable to sign in. Please check your credentials and try again.';
+      return { success: false, message };
     } finally {
       setLoading(false);
     }
   };
 
-  const register = async (name, email, password, role = 'patient') => {
+  const register = async (name, email, password) => {
     setLoading(true);
     try {
-      const response = await api.post('/auth/register', { name, email, password, role });
+      const response = await api.post('/auth/register', { name, email, password });
       const { token: jwtToken, user: userData } = response.data;
       setToken(jwtToken);
       setUser(userData);
       return { success: true, user: userData };
     } catch (error) {
-      const mockUser = {
-        id: 'new_registered_' + Date.now(),
-        name,
-        email,
-        role,
-      };
-      setUser(mockUser);
-      setToken('mock_jwt_token_' + Date.now());
-      return { success: true, user: mockUser };
+      const message = error.response?.data?.message || 'Registration failed. Please check your details and try again.';
+      return { success: false, message };
     } finally {
       setLoading(false);
     }
@@ -101,7 +116,7 @@ export const AuthProvider = ({ children }) => {
         user,
         token,
         isAdmin: user?.role === 'admin',
-        isAuthenticated: !!user,
+        isAuthenticated: !!(user && token),
         loading,
         login,
         register,

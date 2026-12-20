@@ -2,14 +2,23 @@ const express = require('express');
 const router = express.Router();
 const Appointment = require('../models/Appointment');
 const Therapist = require('../models/Therapist');
+const { verifyToken, requireAdmin } = require('../middleware/auth');
+
+const ALLOWED_STATUSES = ['Upcoming', 'In Session', 'Completed', 'Cancelled'];
 
 // GET /api/appointments
-// Supports ?email= for patient specific, ?status=, etc.
-router.get('/', async (req, res) => {
+// Admin: sees all (with optional ?email= and ?status=). Patient: sees only own appointments.
+router.get('/', verifyToken, async (req, res) => {
   try {
     const { email, status } = req.query;
-    let query = {};
-    if (email) query.patientEmail = email.toLowerCase();
+    const query = {};
+
+    if (req.user.role === 'admin') {
+      if (email) query.patientEmail = email.toLowerCase();
+    } else {
+      query.patientEmail = req.user.email.toLowerCase();
+    }
+
     if (status) query.status = status;
 
     const appointments = await Appointment.find(query).sort({ createdAt: -1 });
@@ -20,9 +29,9 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/appointments/stats
+// GET /api/appointments/stats (Admin only)
 // Calculates dashboard counters (Patients Today, In Session, Waiting Room, Providers Active)
-router.get('/stats', async (req, res) => {
+router.get('/stats', verifyToken, requireAdmin, async (req, res) => {
   try {
     const all = await Appointment.find();
     const providers = await Therapist.countDocuments();
@@ -33,10 +42,10 @@ router.get('/stats', async (req, res) => {
     const totalToday = all.length;
 
     res.json({
-      patientsToday: totalToday || 6,
-      inSession: inSessionCount || 3,
+      patientsToday: totalToday || 0,
+      inSession: inSessionCount || 0,
       waitingRoom: Math.max(0, upcomingCount - inSessionCount) || 0,
-      providersActive: providers || 3,
+      providersActive: providers || 0,
       completed: completedCount
     });
   } catch (error) {
@@ -44,11 +53,10 @@ router.get('/stats', async (req, res) => {
   }
 });
 
-// GET /api/appointments/weekly-schedule
+// GET /api/appointments/weekly-schedule (Admin only)
 // Returns schedule grouped by day of week for Fig 14.13 modal
-router.get('/weekly-schedule', async (req, res) => {
+router.get('/weekly-schedule', verifyToken, requireAdmin, async (req, res) => {
   try {
-    // Return sample weekly distribution matching the Clinic Master Schedule
     const schedule = {
       Monday: [
         { time: '09:00 AM', patient: 'Sarah K.', doctor: 'Dr. Chen' },
@@ -79,8 +87,8 @@ router.get('/weekly-schedule', async (req, res) => {
   }
 });
 
-// POST /api/appointments (Implements Collision Prevention Algorithm from Report Section 5.5)
-router.post('/', async (req, res) => {
+// POST /api/appointments (Requires login; patient identity comes from verified token)
+router.post('/', verifyToken, async (req, res) => {
   try {
     const {
       patientName,
@@ -98,13 +106,17 @@ router.post('/', async (req, res) => {
       visitHistory
     } = req.body;
 
-    if (!patientName || !patientEmail || !patientPhone || !date || !time) {
+    const isAdmin = req.user.role === 'admin';
+    const resolvedPatientName = isAdmin && patientName ? patientName.trim() : req.user.name;
+    const resolvedPatientEmail = isAdmin && patientEmail ? patientEmail.trim().toLowerCase() : req.user.email.toLowerCase();
+
+    if (!resolvedPatientName || !resolvedPatientEmail || !patientPhone || !date || !time) {
       return res.status(400).json({ success: false, message: 'All booking fields are mandatory.' });
     }
 
     const assignedTherapist = therapistName || 'Unassigned Provider';
 
-    // Atomic collision check for therapist on date & time (Report Chapter 5.5 & Table 6.2)
+    // Atomic collision check for therapist on date & time
     if (assignedTherapist !== 'Unassigned Provider') {
       const existingSlot = await Appointment.findOne({
         therapistName: assignedTherapist,
@@ -122,9 +134,9 @@ router.post('/', async (req, res) => {
     }
 
     const appointment = new Appointment({
-      patientName,
+      patientName: resolvedPatientName,
       patientAge: patientAge || 'N/A',
-      patientEmail: patientEmail.toLowerCase(),
+      patientEmail: resolvedPatientEmail,
       patientPhone,
       therapistName: assignedTherapist,
       therapistRole: therapistRole || 'Provider',
@@ -133,7 +145,7 @@ router.post('/', async (req, res) => {
       issue: issue || '',
       clinicalDetails: clinicalDetails || issue || '',
       type: type || 'In-Person',
-      status: status || 'Upcoming',
+      status: isAdmin && ALLOWED_STATUSES.includes(status) ? status : 'Upcoming',
       visitHistory: visitHistory || 'New Patient'
     });
 
@@ -151,25 +163,38 @@ router.post('/', async (req, res) => {
 });
 
 // PATCH /api/appointments/:id/status
-router.patch('/:id/status', async (req, res) => {
+// Admin: any valid status. Patient: can only cancel their own appointment.
+router.patch('/:id/status', verifyToken, async (req, res) => {
   try {
     const { status } = req.body;
-    const appointment = await Appointment.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true }
-    );
+    if (!ALLOWED_STATUSES.includes(status)) {
+      return res.status(400).json({ message: 'Invalid appointment status.' });
+    }
+
+    const appointment = await Appointment.findById(req.params.id);
     if (!appointment) {
       return res.status(404).json({ message: 'Appointment not found' });
     }
+
+    if (req.user.role !== 'admin') {
+      if (appointment.patientEmail !== req.user.email.toLowerCase()) {
+        return res.status(403).json({ message: 'Forbidden. You can only manage your own appointments.' });
+      }
+      if (status !== 'Cancelled') {
+        return res.status(403).json({ message: 'Forbidden. Patients can only cancel appointments.' });
+      }
+    }
+
+    appointment.status = status;
+    await appointment.save();
     res.json(appointment);
   } catch (error) {
     res.status(500).json({ message: 'Failed to update status', error: error.message });
   }
 });
 
-// DELETE /api/appointments/:id
-router.delete('/:id', async (req, res) => {
+// DELETE /api/appointments/:id (Admin only)
+router.delete('/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
     const deleted = await Appointment.findByIdAndDelete(req.params.id);
     if (!deleted) {

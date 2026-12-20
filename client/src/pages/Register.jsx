@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { User, Mail, Lock, Eye, EyeOff, ShieldCheck, Heart } from 'lucide-react';
 
@@ -8,10 +8,11 @@ const Register = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState('patient');
   const [error, setError] = useState('');
   const { register, loading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromLocation = location.state?.from;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -22,15 +23,16 @@ const Register = () => {
       return;
     }
 
-    const res = await register(name, email, password, role);
+    const res = await register(name, email, password);
     if (res.success) {
-      if (res.user.role === 'admin') {
-        navigate('/dashboard');
+      const fromUrl = fromLocation ? `${fromLocation.pathname}${fromLocation.search || ''}` : null;
+      if (fromUrl && !fromLocation.pathname.startsWith('/dashboard')) {
+        navigate(fromUrl, { replace: true });
       } else {
-        navigate('/profile');
+        navigate('/profile', { replace: true });
       }
     } else {
-      setError('Registration failed. Please check your details.');
+      setError(res.message || 'Registration failed. Please check your details.');
     }
   };
 
@@ -44,7 +46,7 @@ const Register = () => {
               <Heart className="w-7 h-7 fill-white" />
             </div>
             <h2 className="text-2xl font-bold text-white tracking-tight">
-              Create an Account
+              Create a Patient Account
             </h2>
             <p className="text-xs text-slate-400">
               Join MindEase Wellness for secure, confidential mental health services.
@@ -116,20 +118,6 @@ const Register = () => {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Account Type
-              </label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="w-full px-4 py-2.5 bg-mindDark-950 border border-mindDark-border rounded-xl text-sm text-white focus:outline-none focus:border-mindCyan"
-              >
-                <option value="patient">Patient (Standard Access)</option>
-                <option value="admin">Clinic Staff / Administrator</option>
-              </select>
-            </div>
-
             <button
               type="submit"
               disabled={loading}
@@ -143,7 +131,11 @@ const Register = () => {
           <div className="text-center pt-2 border-t border-pink-500/20">
             <p className="text-xs text-slate-400">
               Already have an account?{' '}
-              <Link to="/login" className="text-pink-400 hover:underline font-semibold">
+              <Link
+                to="/login"
+                state={location.state}
+                className="text-pink-400 hover:underline font-semibold"
+              >
                 Sign in here
               </Link>
             </p>

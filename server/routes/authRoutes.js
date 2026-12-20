@@ -3,15 +3,19 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { verifyToken } = require('../middleware/auth');
+const { verifyToken, requireAdmin } = require('../middleware/auth');
 
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   try {
-    const { name, email, password, role } = req.body;
+    const { name, email, password } = req.body;
 
     if (!name || !email || !password) {
       return res.status(400).json({ message: 'Name, email, and password are required.' });
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters long.' });
     }
 
     const existingUser = await User.findOne({ email: email.toLowerCase() });
@@ -23,17 +27,17 @@ router.post('/register', async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, salt);
 
     const newUser = new User({
-      name,
+      name: name.trim(),
       email: email.toLowerCase(),
       password: hashedPassword,
-      role: role === 'admin' ? 'admin' : 'patient'
+      role: 'patient'
     });
 
     await newUser.save();
 
     const token = jwt.sign(
       { id: newUser._id, email: newUser.email, role: newUser.role, name: newUser.name },
-      process.env.JWT_SECRET || 'mindcare_jwt_secret_key_2026_super_secure',
+      process.env.JWT_SECRET,
       { expiresIn: '24h' }
     );
 
@@ -74,7 +78,7 @@ router.post('/login', async (req, res) => {
 
     const token = jwt.sign(
       { id: user._id, email: user.email, role: user.role, name: user.name },
-      process.env.JWT_SECRET || 'mindcare_jwt_secret_key_2026_super_secure',
+      process.env.JWT_SECRET,
       { expiresIn: '24h' }
     );
 
@@ -111,7 +115,7 @@ router.get('/me', verifyToken, getProfileHandler);
 router.get('/profile', verifyToken, getProfileHandler);
 
 // GET /api/auth/users (Admin only)
-router.get('/users', verifyToken, async (req, res) => {
+router.get('/users', verifyToken, requireAdmin, async (req, res) => {
   try {
     const users = await User.find().select('-password').sort({ createdAt: -1 });
     res.json(users);

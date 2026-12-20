@@ -16,4 +16,24 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Handle 401 responses (missing or expired token) on non-auth requests
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status;
+    const url = error.config?.url || '';
+    const isAuthRequest = url.includes('/auth/login') || url.includes('/auth/register');
+
+    if (status === 401 && !isAuthRequest) {
+      localStorage.removeItem('mindease_token');
+      localStorage.removeItem('mindease_user');
+      localStorage.removeItem('mindcare_token');
+      localStorage.removeItem('mindcare_user');
+      window.dispatchEvent(new Event('mindease:unauthorized'));
+    }
+
+    return Promise.reject(error);
+  }
+);
+
 export default api;

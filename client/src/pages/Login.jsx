@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ShieldCheck, Lock, Mail, Eye, EyeOff, User, Sparkles } from 'lucide-react';
+import { ShieldCheck, Lock, Mail, Eye, EyeOff, User, AlertCircle } from 'lucide-react';
 
 const Login = () => {
-  const [roleMode, setRoleMode] = useState('admin'); // 'admin' or 'patient'
-  const [email, setEmail] = useState('kp123@me.com');
-  const [password, setPassword] = useState('admin123');
+  const location = useLocation();
+  const redirectMessage = location.state?.message || '';
+  const fromLocation = location.state?.from;
+
+  const [roleMode, setRoleMode] = useState('patient'); // 'admin' or 'patient'
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const { login, loading } = useAuth();
@@ -14,6 +18,7 @@ const Login = () => {
 
   const handleModeChange = (mode) => {
     setRoleMode(mode);
+    setError('');
     if (mode === 'admin') {
       setEmail('admin@mindease.com');
       setPassword('admin123');
@@ -28,13 +33,20 @@ const Login = () => {
     setError('');
     const res = await login(email, password);
     if (res.success) {
-      if (res.user.role === 'admin') {
-        navigate('/dashboard');
+      const fromUrl = fromLocation ? `${fromLocation.pathname}${fromLocation.search || ''}` : null;
+      const canAccessFrom =
+        fromUrl &&
+        (!fromLocation.pathname.startsWith('/dashboard') || res.user.role === 'admin');
+
+      if (canAccessFrom) {
+        navigate(fromUrl, { replace: true });
+      } else if (res.user.role === 'admin') {
+        navigate('/dashboard', { replace: true });
       } else {
-        navigate('/profile');
+        navigate('/profile', { replace: true });
       }
     } else {
-      setError('Invalid credentials. Please try again.');
+      setError(res.message || 'Invalid credentials. Please try again.');
     }
   };
 
@@ -44,6 +56,7 @@ const Login = () => {
         {/* Portal Role Switcher Tabs */}
         <div className="flex rounded-xl bg-mindDark-900 border border-pink-500/20 p-1 text-xs font-semibold shadow-sm">
           <button
+            type="button"
             onClick={() => handleModeChange('admin')}
             className={`flex-1 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
               roleMode === 'admin'
@@ -55,6 +68,7 @@ const Login = () => {
             <span>Clinic Staff / Admin</span>
           </button>
           <button
+            type="button"
             onClick={() => handleModeChange('patient')}
             className={`flex-1 py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
               roleMode === 'patient'
@@ -67,7 +81,7 @@ const Login = () => {
           </button>
         </div>
 
-        {/* Portal Card matching Fig 14.5 */}
+        {/* Portal Card */}
         <div className="bg-mindDark-900 border border-pink-500/20 rounded-3xl p-8 sm:p-10 shadow-2xl relative space-y-6">
           {/* Top Shield Icon */}
           <div className="text-center space-y-3">
@@ -80,9 +94,16 @@ const Login = () => {
             <p className="text-xs text-slate-400">
               {roleMode === 'admin'
                 ? 'Restricted access. Please sign in with your administrative credentials.'
-                : 'Sign in to review your booked appointments and wellness records.'}
+                : 'Sign in to book appointments, read full wellness guides, and review your sessions.'}
             </p>
           </div>
+
+          {redirectMessage && !error && (
+            <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-700/60 text-amber-200 text-xs text-center flex items-center justify-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
+              <span>{redirectMessage}</span>
+            </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs text-center">
@@ -154,7 +175,11 @@ const Login = () => {
           <div className="pt-2 border-t border-pink-500/20 text-center space-y-2">
             <p className="text-xs text-slate-400">
               Don't have an account?{' '}
-              <Link to="/register" className="text-pink-400 hover:underline font-semibold">
+              <Link
+                to="/register"
+                state={location.state}
+                className="text-pink-400 hover:underline font-semibold"
+              >
                 Sign up here
               </Link>
             </p>
@@ -162,22 +187,14 @@ const Login = () => {
             <div className="flex gap-2 justify-center">
               <button
                 type="button"
-                onClick={() => {
-                  setEmail('admin@mindease.com');
-                  setPassword('admin123');
-                  setRoleMode('admin');
-                }}
+                onClick={() => handleModeChange('admin')}
                 className="px-3 py-1 rounded bg-pink-500/10 hover:bg-pink-500/20 text-[11px] text-pink-300 border border-pink-500/30 transition-colors"
               >
                 Admin (admin123)
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setEmail('patient@mindease.com');
-                  setPassword('patient123');
-                  setRoleMode('patient');
-                }}
+                onClick={() => handleModeChange('patient')}
                 className="px-3 py-1 rounded bg-pink-500/10 hover:bg-pink-500/20 text-[11px] text-pink-300 border border-pink-500/30 transition-colors"
               >
                 Patient (patient123)

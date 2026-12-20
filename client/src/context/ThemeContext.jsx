@@ -4,10 +4,12 @@ const ThemeContext = createContext();
 
 export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
+    if (typeof window === 'undefined') return 'light';
     return localStorage.getItem('mindease_theme') || 'light';
   });
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     const root = document.documentElement;
     if (theme === 'light') {
       root.classList.add('light');

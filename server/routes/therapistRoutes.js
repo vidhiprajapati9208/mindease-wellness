@@ -42,8 +42,8 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST /api/therapists
-router.post('/', async (req, res) => {
+// POST /api/therapists (Admin only)
+router.post('/', verifyToken, requireAdmin, async (req, res) => {
   try {
     const { name, specialization, experience, bio, imageUrl } = req.body;
     if (!name || !specialization || !experience || !bio || !imageUrl) {
@@ -65,8 +65,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT /api/therapists/:id
-router.put('/:id', async (req, res) => {
+// PUT /api/therapists/:id (Admin only)
+router.put('/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
     const updated = await Therapist.findByIdAndUpdate(req.params.id, req.body, { new: true });
     if (!updated) {
@@ -78,8 +78,8 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/therapists/:id
-router.delete('/:id', async (req, res) => {
+// DELETE /api/therapists/:id (Admin only)
+router.delete('/:id', verifyToken, requireAdmin, async (req, res) => {
   try {
     const deleted = await Therapist.findByIdAndDelete(req.params.id);
     if (!deleted) {

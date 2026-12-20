@@ -1,178 +1,455 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
+import { Helmet } from 'react-helmet-async';
 import api from '../services/api';
-import { Search, Calendar, Award, Sparkles } from 'lucide-react';
+import {
+  Search,
+  Calendar,
+  Award,
+  CheckCircle2,
+  ChevronRight,
+  ArrowRight,
+  Globe,
+  Video,
+  Clock,
+} from 'lucide-react';
+import TherapistAvatar from '../components/TherapistAvatar';
+import { SITE_CONFIG } from '../config/siteConfig';
 
-const fallbackTherapists = [
-  {
-    _id: '1',
-    name: 'Dr. Emily Chen, PhD',
-    specialization: 'Anxiety & Burnout Specialist',
-    experience: 12,
-    roleTitle: 'Lead Clinical Psychologist',
-    bio: 'With over 12 years of clinical practice, Dr. Chen guides clients through anxiety, perfectionism, and deep nervous system fatigue. She utilizes mindfulness-based somatic therapies to help restore inner peace.',
-    imageUrl: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?auto=format&fit=crop&w=600&q=80'
-  },
-  {
-    _id: '2',
-    name: 'Dr. Marcus Johnson, PsyD',
-    specialization: 'Couples & Relational Harmony',
-    experience: 10,
-    roleTitle: 'Senior Relational Counselor',
-    bio: 'Dr. Johnson specializes in healing fractured bonds, emotional attunement, and family dynamics. He creates a safe, neutral sanctuary where vulnerability transforms into lasting emotional trust.',
-    imageUrl: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=600&q=80'
-  },
-  {
-    _id: '3',
-    name: 'Sarah Williams, LCSW',
-    specialization: 'Trauma & Gentle Restoration',
-    experience: 8,
-    roleTitle: 'Restorative Care Specialist',
-    bio: 'Sarah provides gentle, trauma-informed guidance to help clients release long-held sorrow and reclaim their sense of safety. Her sessions are paced with utmost respect for your comfort.',
-    imageUrl: 'https://images.unsplash.com/photo-1594824813580-c11f7c5e532a?auto=format&fit=crop&w=600&q=80'
-  }
+const FILTER_OPTIONS = [
+  { label: 'All', slug: 'all' },
+  { label: 'Anxiety', slug: 'anxiety' },
+  { label: 'Couples', slug: 'couples' },
+  { label: 'Trauma', slug: 'trauma' },
+  { label: 'Psychologist', slug: 'psychologist' },
 ];
 
+const getFirstName = (fullName = '') => {
+  const withoutTitle = fullName.replace(/^Dr\.\s+/i, '').trim();
+  const firstWord = withoutTitle.split(/\s+/)[0] || fullName;
+  return firstWord.replace(/,+$/, '');
+};
+
+const toSlug = (name = '') =>
+  name
+    .replace(/,\s*(PhD|PsyD|LCSW|LMFT|MD).*$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+const enrichDoctor = (doc) => {
+  const base =
+    SITE_CONFIG.team.find(
+      (item) => item.name.toLowerCase() === (doc.name || '').toLowerCase()
+    ) || {};
+
+  return {
+    ...base,
+    ...doc,
+    slug: doc.slug || base.slug || toSlug(doc.name),
+    firstName: doc.firstName || base.firstName || getFirstName(doc.name),
+    qualification: doc.qualification || base.qualification || 'Qualified Mental Health Clinician',
+    role: doc.role || doc.roleTitle || base.role || 'Mental Health Therapist',
+    experienceYears: doc.experienceYears || doc.experience || base.experienceYears || 5,
+    languages: doc.languages || base.languages || ['English'],
+    sessionModes: doc.sessionModes || base.sessionModes || ['Online', 'In-Person'],
+    nextAvailable: doc.nextAvailable || base.nextAvailable || 'Next available: Check calendar (Placeholder)',
+    summary: doc.summary || base.summary || (doc.bio ? `${doc.bio.slice(0, 110).trim()}...` : ''),
+    alt: doc.alt || base.alt || `${doc.name}, ${(doc.role || base.role || 'therapist').toLowerCase()}`,
+  };
+};
+
+const PAGE_URL = `${SITE_CONFIG.siteUrl}/therapists`;
+const PAGE_TITLE = 'Online Therapists & Psychologists | MindEase India';
+const PAGE_DESCRIPTION =
+  'Browse qualified online therapists and psychologists at MindEase. Filter by anxiety, couples, or trauma care and book confidential sessions.';
+
+const breadcrumbSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    {
+      '@type': 'ListItem',
+      position: 1,
+      name: 'Home',
+      item: `${SITE_CONFIG.siteUrl}/`,
+    },
+    {
+      '@type': 'ListItem',
+      position: 2,
+      name: 'Therapists',
+      item: PAGE_URL,
+    },
+  ],
+};
+
+const itemListSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'ItemList',
+  name: 'MindEase Online Therapists & Psychologists',
+  itemListElement: SITE_CONFIG.team.map((doc, idx) => ({
+    '@type': 'ListItem',
+    position: idx + 1,
+    item: {
+      '@type': 'Person',
+      name: doc.name,
+      jobTitle: doc.role,
+      image: doc.imageUrl,
+      url: `${SITE_CONFIG.siteUrl}/therapists/${doc.slug}`,
+    },
+  })),
+};
+
 const Therapists = () => {
-  const [therapists, setTherapists] = useState(fallbackTherapists);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const specialtyParam = (searchParams.get('specialty') || 'all').toLowerCase();
+
+  const [therapists, setTherapists] = useState(() =>
+    SITE_CONFIG.team.map(enrichDoctor)
+  );
   const [search, setSearch] = useState('');
-  const [selectedSpec, setSelectedSpec] = useState('All');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const fetchTherapists = async () => {
-      setLoading(true);
       try {
         const res = await api.get('/therapists');
-        if (res.data && res.data.length > 0) {
-          setTherapists(res.data);
+        if (active && Array.isArray(res.data) && res.data.length > 0) {
+          setTherapists(res.data.map(enrichDoctor));
         }
-      } catch (err) {
-        console.log('Using default therapist roster');
+      } catch {
+        // Keep central config roster when offline
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
     fetchTherapists();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const filteredTherapists = therapists.filter((t) => {
-    const matchesSearch =
-      t.name.toLowerCase().includes(search.toLowerCase()) ||
-      t.specialization.toLowerCase().includes(search.toLowerCase()) ||
-      t.bio.toLowerCase().includes(search.toLowerCase());
+  const handleSpecialtySelect = (slug) => {
+    if (slug === 'all') {
+      searchParams.delete('specialty');
+      setSearchParams(searchParams);
+    } else {
+      setSearchParams({ specialty: slug });
+    }
+  };
 
+  const resetFilters = () => {
+    setSearch('');
+    searchParams.delete('specialty');
+    setSearchParams(searchParams);
+  };
+
+  const trimmedSearch = search.trim().toLowerCase();
+  const filteredTherapists = therapists.filter((t) => {
+    const searchable = [
+      t.name,
+      t.qualification,
+      t.role,
+      t.specialization,
+      t.summary,
+      t.bio,
+      ...(t.specialties || []),
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    const matchesSearch = !trimmedSearch || searchable.includes(trimmedSearch);
     const matchesSpec =
-      selectedSpec === 'All' ||
-      t.specialization.toLowerCase().includes(selectedSpec.toLowerCase());
+      specialtyParam === 'all' || searchable.includes(specialtyParam);
 
     return matchesSearch && matchesSpec;
   });
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-16">
-      
-      {/* Editorial Header */}
-      <div className="text-center max-w-3xl mx-auto space-y-5">
-        <div className="inline-block px-4 py-1.5 rounded-full bg-[#faecea] dark:bg-[#2a1725] text-dustyRose text-xs font-semibold uppercase tracking-[0.2em] border border-[#ecd8d4] dark:border-pink-500/30">
-          Certified Guides & Faculty
-        </div>
-        <h1 className="font-editorial text-4xl sm:text-6xl lg:text-7xl italic font-normal text-stone-900 dark:text-rose-100 tracking-tight leading-tight">
-          Meet our <span className="text-dustyRose">compassionate guides</span>
-        </h1>
-        <p className="text-stone-600 dark:text-stone-300 text-sm sm:text-base leading-relaxed max-w-2xl mx-auto font-normal">
-          Every journey begins with a trusting relationship. Our licensed practitioners blend scientific psychology with heartfelt empathy to walk gently beside you.
-        </p>
-      </div>
+    <>
+      <Helmet>
+        <title>{PAGE_TITLE}</title>
+        <meta name="description" content={PAGE_DESCRIPTION} />
+        <link rel="canonical" href={PAGE_URL} />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content={SITE_CONFIG.brandName} />
+        <meta property="og:title" content={PAGE_TITLE} />
+        <meta property="og:description" content={PAGE_DESCRIPTION} />
+        <meta property="og:url" content={PAGE_URL} />
+        <meta property="og:image" content={SITE_CONFIG.team[0]?.imageUrl} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={PAGE_TITLE} />
+        <meta name="twitter:description" content={PAGE_DESCRIPTION} />
+        <meta name="twitter:image" content={SITE_CONFIG.team[0]?.imageUrl} />
+        <script type="application/ld+json">{JSON.stringify(itemListSchema)}</script>
+        <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
+      </Helmet>
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-4 bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 p-4 rounded-3xl card-soft-rose">
-        <div className="relative w-full md:w-96">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
-          <input
-            type="text"
-            placeholder="Search by practitioner name or expertise..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-11 pr-4 py-2.5 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-full text-xs sm:text-sm text-stone-800 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-dustyRose transition-colors"
-          />
-        </div>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-28 md:pb-16 space-y-12 overflow-x-hidden">
+        {/* Visible Breadcrumb */}
+        <nav aria-label="Breadcrumb" className="text-sm text-stone-700 dark:text-stone-300">
+          <ol className="flex items-center gap-2 flex-wrap">
+            <li>
+              <Link to="/" className="font-medium text-[#8f2940] dark:text-rose-300 hover:underline">
+                Home
+              </Link>
+            </li>
+            <li aria-hidden="true">
+              <ChevronRight className="w-4 h-4 text-stone-500" />
+            </li>
+            <li aria-current="page" className="font-semibold text-stone-900 dark:text-rose-100">
+              Therapists
+            </li>
+          </ol>
+        </nav>
 
-        <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto scrollbar-none">
-          {['All', 'Anxiety', 'Couples', 'Trauma', 'Psychologist'].map((filter) => (
-            <button
-              key={filter}
-              onClick={() => setSelectedSpec(filter)}
-              className={`px-4 py-2 rounded-full text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
-                selectedSpec === filter
-                  ? 'bg-dustyRose text-white shadow-sm shadow-dustyRose/30 scale-105'
-                  : 'bg-[#faecea] dark:bg-[#2a1725] text-stone-700 dark:text-stone-300 hover:text-dustyRose hover:bg-[#f5d5d1]'
-              }`}
-            >
-              {filter}
-            </button>
-          ))}
-        </div>
-      </div>
+        {/* Editorial Header */}
+        <section aria-labelledby="therapists-heading" className="text-center max-w-3xl mx-auto space-y-5 mt-4">
+          <div className="inline-block px-4 py-1.5 rounded-full bg-[#faecea] dark:bg-[#2a1725] text-[#8f2940] dark:text-rose-200 text-xs font-semibold uppercase tracking-[0.2em] border border-[#e3c3bd] dark:border-pink-500/30">
+            Certified Guides &amp; Faculty
+          </div>
 
-      {/* Therapist Card Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-        {filteredTherapists.map((doc) => (
-          <div
-            key={doc._id}
-            className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl overflow-hidden card-soft-rose hover:border-dustyRose/60 transition-all flex flex-col justify-between group"
+          <h1
+            id="therapists-heading"
+            className="font-editorial text-4xl sm:text-5xl lg:text-6xl italic font-normal text-stone-900 dark:text-rose-100 tracking-tight leading-[1.15]"
           >
-            <div>
-              {/* Doctor Photo */}
-              <div className="h-72 overflow-hidden relative">
-                <img
-                  src={doc.imageUrl}
-                  alt={doc.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                />
-                <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-white/90 dark:bg-[#140b12]/90 backdrop-blur-md text-[11px] font-semibold text-stone-800 dark:text-rose-200 border border-[#ecd8d4] dark:border-pink-500/30 flex items-center gap-1.5 shadow-sm">
-                  <Award className="w-3.5 h-3.5 text-dustyRose" />
-                  <span>{doc.experience}+ Years Exp</span>
-                </div>
-              </div>
+            Online Therapists &amp; Psychologists in India
+          </h1>
 
-              {/* Doctor Details */}
-              <div className="p-7 space-y-4">
-                <div>
-                  <h3 className="font-editorial text-2xl font-normal text-stone-900 dark:text-rose-100 group-hover:text-dustyRose transition-colors">
-                    {doc.name}
-                  </h3>
-                  <p className="text-xs font-semibold text-dustyRose uppercase tracking-wider mt-1">
-                    {doc.roleTitle || 'Licensed Specialist'}
-                  </p>
-                </div>
+          <p className="font-editorial italic text-2xl sm:text-3xl text-[#8f2940] dark:text-rose-200 leading-snug">
+            Meet our Healing Guides
+          </p>
 
-                {/* Specialization Badge */}
-                <div className="inline-block px-3 py-1 rounded-full bg-[#faecea] dark:bg-[#2a1725] border border-[#ecd8d4] dark:border-pink-500/20 text-xs text-dustyRose font-medium">
-                  {doc.specialization}
-                </div>
+          <p className="text-stone-700 dark:text-stone-200 text-base leading-[1.6] max-w-2xl mx-auto font-normal">
+            Finding the right clinician starts with matching your current needs, preferred language, and session style—online video or in-person. Filter our clinicians below by specialty to find care for{' '}
+            <Link to="/services/anxiety-therapy" className="font-semibold text-[#8f2940] dark:text-rose-300 underline hover:opacity-80">
+              anxiety therapy
+            </Link>
+            ,{' '}
+            <Link to="/services/couples-counselling" className="font-semibold text-[#8f2940] dark:text-rose-300 underline hover:opacity-80">
+              couples counselling
+            </Link>
+            , or{' '}
+            <Link to="/services/trauma-grief-recovery" className="font-semibold text-[#8f2940] dark:text-rose-300 underline hover:opacity-80">
+              trauma recovery
+            </Link>
+            .
+          </p>
+        </section>
 
-                <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed line-clamp-4 font-normal">
-                  {doc.bio}
-                </p>
-              </div>
+        {/* E-E-A-T Credentials Strip */}
+        <section
+          aria-label="Therapist verification standards"
+          className="rounded-2xl bg-[#fbf2f0] dark:bg-[#1e111b] border border-[#e3c3bd] dark:border-[#3e2237] px-5 py-4 text-center"
+        >
+          <ul className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-base font-semibold text-stone-900 dark:text-rose-100">
+            {['Verified qualifications', 'Confidential sessions', 'Secure platform'].map((item) => (
+              <li key={item} className="inline-flex items-center gap-2">
+                <CheckCircle2 aria-hidden="true" className="w-4 h-4 text-[#8f2940] dark:text-rose-300 shrink-0" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* Filter and Search Bar */}
+        <section aria-label="Filter and search therapists">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 p-4 rounded-3xl card-soft-rose">
+            <div className="relative w-full md:w-96">
+              <label htmlFor="therapist-search" className="sr-only">
+                Search therapists by name, qualification, or specialty
+              </label>
+              <Search aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-600 dark:text-stone-300" />
+              <input
+                id="therapist-search"
+                type="search"
+                aria-label="Search therapists by name or specialty"
+                placeholder="Search by therapist name or specialty..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-11 pr-4 py-2.5 bg-[#fdf9f7] dark:bg-[#261322] border border-[#e3c3bd] dark:border-pink-500/30 rounded-full text-sm text-stone-900 dark:text-stone-100 placeholder-stone-500 focus:outline-none focus:border-dustyRose transition-colors"
+              />
             </div>
 
-            {/* Book with this doctor */}
-            <div className="p-7 pt-0">
-              <Link
-                to={`/book?doctor=${encodeURIComponent(doc.name)}`}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest shadow-md shadow-dustyRose/25 hover:scale-[1.02] active:scale-98 transition-all duration-300"
-              >
-                <Calendar className="w-4 h-4" />
-                <span>Reserve Session with {doc.name.split(' ')[1] || doc.name}</span>
-              </Link>
+            <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 scrollbar-none" role="group" aria-label="Filter by specialty">
+              {FILTER_OPTIONS.map((filter) => {
+                const isSelected = specialtyParam === filter.slug;
+                return (
+                  <button
+                    key={filter.slug}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleSpecialtySelect(filter.slug)}
+                    className={`px-4 py-2 rounded-full text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-all duration-200 cursor-pointer ${
+                      isSelected
+                        ? 'bg-dustyRose text-white shadow-sm shadow-dustyRose/30'
+                        : 'bg-[#faecea] dark:bg-[#2a1725] text-[#8f2940] dark:text-rose-200 border border-[#e3c3bd] dark:border-pink-500/30 hover:bg-[#f5d5d1]'
+                    }`}
+                  >
+                    {filter.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
-        ))}
+        </section>
+
+        {/* Therapist Card Grid */}
+        <section aria-labelledby="directory-grid-heading" className="space-y-6">
+          <h2 id="directory-grid-heading" className="font-editorial text-2xl sm:text-3xl italic text-stone-900 dark:text-rose-100 font-normal">
+            Available Clinicians
+          </h2>
+
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8" aria-busy="true" aria-label="Loading therapists">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl overflow-hidden card-soft-rose animate-pulse"
+                >
+                  <div className="h-72 bg-[#faecea] dark:bg-[#2a1725]" />
+                  <div className="p-7 space-y-4">
+                    <div className="h-6 bg-[#faecea] dark:bg-[#2a1725] rounded w-3/4" />
+                    <div className="h-4 bg-[#faecea] dark:bg-[#2a1725] rounded w-1/2" />
+                    <div className="h-4 bg-[#faecea] dark:bg-[#2a1725] rounded w-full" />
+                    <div className="h-4 bg-[#faecea] dark:bg-[#2a1725] rounded w-5/6" />
+                    <div className="h-11 bg-[#faecea] dark:bg-[#2a1725] rounded-full w-full mt-4" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredTherapists.length === 0 ? (
+            <div className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl p-10 text-center space-y-4 card-soft-rose">
+              <p className="text-base text-stone-800 dark:text-stone-200 font-medium">
+                No match. Try another specialty or{' '}
+                <Link to="/contact" className="text-[#8f2940] dark:text-rose-300 font-semibold underline">
+                  contact us
+                </Link>
+                .
+              </p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-6 py-2.5 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest cursor-pointer"
+              >
+                Reset filters
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {filteredTherapists.map((doc, idx) => (
+                <article
+                  key={doc._id || doc.slug}
+                  className="bg-white dark:bg-[#1e111b] border border-[#ecd8d4] dark:border-pink-500/20 rounded-3xl overflow-hidden card-soft-rose hover:border-dustyRose/60 transition-all flex flex-col justify-between group"
+                >
+                  <div>
+                    {/* Doctor Photo Link */}
+                    <Link
+                      to={`/therapists/${doc.slug}`}
+                      className="block h-72 overflow-hidden relative"
+                    >
+                      <TherapistAvatar
+                        src={doc.imageUrl}
+                        name={doc.name}
+                        alt={doc.alt}
+                        width={600}
+                        height={400}
+                        loading={idx < 3 ? 'eager' : 'lazy'}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                      />
+                      <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-white/95 dark:bg-[#140b12]/95 backdrop-blur-md text-xs font-semibold text-stone-900 dark:text-rose-200 border border-[#e3c3bd] dark:border-pink-500/30 flex items-center gap-1.5 shadow-sm">
+                        <Award aria-hidden="true" className="w-3.5 h-3.5 text-[#8f2940] dark:text-rose-300" />
+                        <span>{doc.experienceYears}+ Years Exp</span>
+                      </div>
+                    </Link>
+
+                    {/* Doctor Details */}
+                    <div className="p-6 sm:p-7 space-y-3.5">
+                      <div>
+                        <h3 className="font-editorial text-2xl font-normal text-stone-900 dark:text-rose-100">
+                          <Link
+                            to={`/therapists/${doc.slug}`}
+                            className="hover:text-[#8f2940] dark:hover:text-rose-300 transition-colors"
+                          >
+                            {doc.name}
+                          </Link>
+                        </h3>
+                        <p className="text-xs font-semibold text-[#8f2940] dark:text-rose-300 uppercase tracking-wider mt-1">
+                          {doc.qualification} • {doc.role}
+                        </p>
+                      </div>
+
+                      <div className="inline-block px-3 py-1 rounded-full bg-[#faecea] dark:bg-[#2a1725] border border-[#e3c3bd] dark:border-pink-500/20 text-xs text-[#8f2940] dark:text-rose-200 font-semibold">
+                        {doc.specialization}
+                      </div>
+
+                      <p className="text-base text-stone-700 dark:text-stone-300 leading-[1.6] line-clamp-2 font-normal">
+                        {doc.summary}
+                      </p>
+
+                      {/* Session mode, languages & next available */}
+                      <div className="pt-1 space-y-1.5 text-sm text-stone-700 dark:text-stone-300">
+                        <p className="flex items-center gap-2">
+                          <Video aria-hidden="true" className="w-4 h-4 text-[#8f2940] dark:text-rose-300 shrink-0" />
+                          <span>{doc.sessionModes.join(' / ')}</span>
+                          <span aria-hidden="true">•</span>
+                          <Globe aria-hidden="true" className="w-4 h-4 text-[#8f2940] dark:text-rose-300 shrink-0" />
+                          <span>{doc.languages.join(', ')}</span>
+                        </p>
+                        <p className="flex items-center gap-2 text-xs text-[#5c404d] dark:text-stone-400">
+                          <Clock aria-hidden="true" className="w-3.5 h-3.5 text-[#8f2940] dark:text-rose-300 shrink-0" />
+                          <span>{doc.nextAvailable}</span>
+                        </p>
+                      </div>
+
+                      <div className="pt-1">
+                        <a
+                          href={`/therapists/${doc.slug}`}
+                          onClick={(e) => {
+                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                              e.preventDefault();
+                              navigate(`/therapists/${doc.slug}`);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#8f2940] dark:text-rose-300 hover:underline"
+                        >
+                          <span>View full profile</span>
+                          <ArrowRight aria-hidden="true" className="w-4 h-4" />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Primary Booking CTA */}
+                  <div className="p-6 sm:p-7 pt-0">
+                    <Link
+                      to={`/book?doctor=${encodeURIComponent(doc.name)}`}
+                      className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest shadow-md shadow-dustyRose/25 hover:scale-[1.02] active:scale-98 transition-all duration-300"
+                    >
+                      <Calendar aria-hidden="true" className="w-4 h-4 shrink-0" />
+                      <span>Book with {doc.firstName}</span>
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
-    </div>
+      {/* Sticky Mobile Consultation CTA */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#fdf9f7]/95 dark:bg-[#140b12]/95 backdrop-blur-md border-t border-[#e3c3bd] dark:border-[#3e2237] px-4 py-3 shadow-lg">
+        <Link
+          to="/book"
+          className="w-full flex items-center justify-center gap-2 py-3 px-5 rounded-full bg-dustyRose hover:bg-dustyRose-hover text-white text-xs font-semibold uppercase tracking-widest shadow-md shadow-dustyRose/25"
+        >
+          <Calendar aria-hidden="true" className="w-4 h-4 shrink-0" />
+          <span>Book a free 15-min consultation</span>
+        </Link>
+      </div>
+    </>
   );
 };
 
