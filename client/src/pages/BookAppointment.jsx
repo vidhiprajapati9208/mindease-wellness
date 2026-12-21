@@ -289,12 +289,12 @@ const BookAppointment = () => {
                       type="text"
                       name="fullName"
                       required
-                      readOnly={!isAdmin}
+                      readOnly={!isClinicTeam}
                       placeholder="e.g. Vidhi Prajapati"
                       value={formData.fullName}
                       onChange={handleChange}
                       className={`w-full pl-10 pr-4 py-3 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-dustyRose transition-colors ${
-                        !isAdmin ? 'opacity-80 cursor-not-allowed' : ''
+                        !isClinicTeam ? 'opacity-80 cursor-not-allowed' : ''
                       }`}
                     />
                   </div>
@@ -310,19 +310,19 @@ const BookAppointment = () => {
                       type="email"
                       name="email"
                       required
-                      readOnly={!isAdmin}
+                      readOnly={!isClinicTeam}
                       placeholder="vidhi@example.com"
                       value={formData.email}
                       onChange={handleChange}
                       className={`w-full pl-10 pr-4 py-3 bg-[#fdf9f7] dark:bg-[#261322] border border-[#ecd8d4] dark:border-pink-500/30 rounded-2xl text-xs sm:text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-dustyRose transition-colors ${
-                        !isAdmin ? 'opacity-80 cursor-not-allowed' : ''
+                        !isClinicTeam ? 'opacity-80 cursor-not-allowed' : ''
                       }`}
                     />
                   </div>
                 </div>
               </div>
 
-              {!isAdmin && (
+              {!isClinicTeam && (
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 -mt-3">
                   Booked under your signed-in account ({user?.email}).
                 </p>
